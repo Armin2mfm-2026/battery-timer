@@ -58,14 +58,17 @@ to enter when it is not printed on the label.
 ## Release checklist
 
 1. Update `version` in `package.json` and `package-lock.json`.
-2. Add the user-facing summary and any bullet-point changes for that version to
-   `APP_RELEASE_HISTORY` in
-   `src/config/appReleases.js` and update `public/app-version.json` to that
-   release. The settings page reads its version history from this file.
-3. Build and sync with `npm run build:native`. This maps the package version to
-   the Android version name and both stores' build numbers.
-4. Build and test both native projects, sign, and upload the release binaries.
-5. Deploy the PWA and the version manifest from the same release.
+2. Add the user-facing summary and bullet-point changes for that version to
+   `APP_RELEASE_HISTORY` in `src/config/appReleases.js`, and update
+   `public/app-version.json`. The settings page reads its version history from
+   this file.
+3. Run `node scripts/sync-native-version.mjs` to map the package version to
+   Android's `versionName`/`versionCode` and iOS's `MARKETING_VERSION`/
+   `CURRENT_PROJECT_VERSION`. The build number is calculated as
+   `major * 1,000,000 + minor * 1,000 + patch`.
+4. Build and sync with `npm run build:native`.
+5. Build and test both native projects, sign, and upload the release binaries.
+6. Deploy the PWA and the version manifest from the same release.
 
 The PWA checks `public/app-version.json` on its own origin. Native builds need
 `VITE_APP_UPDATE_MANIFEST_URL` set to the publisher's HTTPS manifest URL before

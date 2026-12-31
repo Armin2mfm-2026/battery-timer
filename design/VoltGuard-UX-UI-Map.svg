@@ -33,7 +33,7 @@
 <text x="100" y="158" class="subtitle" >UX / UI FLOW MAP  •  SOURCE-ALIGNED  •  PWA + ANDROID + iOS</text>
 <text x="100" y="198" class="meta" >Screen map, key UI states, decision branches, and prototype connector plan</text>
 <rect x="2390" y="72" width="510" height="54" rx="27" class="pill"/>
-<text x="2645" y="107" class="pill-text" text-anchor="middle">DESIGN HANDOFF  |  v1.3.0</text>
+<text x="2645" y="107" class="pill-text" text-anchor="middle">DESIGN HANDOFF  |  v1.4.0</text>
 <circle cx="92" cy="263" r="22" class="lane-number"/>
 <text x="92" y="270" class="lane-number-text" text-anchor="middle">01</text>
 <text x="132" y="269" class="lane-title" >Entry, language &amp; consent</text>

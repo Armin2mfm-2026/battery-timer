@@ -1,4 +1,4 @@
 {
-  "version": "1.3.0",
-  "summary": "This release includes the following improvements: PayPal donation support; Telegram, email, and WhatsApp contact links; notification permission onboarding and app update checks; native completion notifications; and configurable repeating timer alarms."
+  "version": "1.4.0",
+  "summary": "Improved offline battery and charger label OCR, added photo cropping before scanning, improved responsive profile forms, added localized onboarding and tutorials, and updated donation options with ShareTheMeal."
 }

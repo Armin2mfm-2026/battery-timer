@@ -81,7 +81,7 @@ text(100, 110, 'VoltGuard Pro', 'title');
 text(100, 158, 'UX / UI FLOW MAP  •  SOURCE-ALIGNED  •  PWA + ANDROID + iOS', 'subtitle');
 text(100, 198, 'Screen map, key UI states, decision branches, and prototype connector plan', 'meta');
 add(`<rect x="2390" y="72" width="510" height="54" rx="27" class="pill"/>`);
-text(2645, 107, 'DESIGN HANDOFF  |  v1.3.0', 'pill-text', 'text-anchor="middle"');
+text(2645, 107, 'DESIGN HANDOFF  |  v1.4.0', 'pill-text', 'text-anchor="middle"');
 
 // Entry and consent.
 lane(245, '01', 'Entry, language & consent', 'First launch gates; returning users with saved consent go directly to the app shell.');

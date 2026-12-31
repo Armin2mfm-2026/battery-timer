@@ -1,5 +1,16 @@
 export const APP_RELEASE_HISTORY = Object.freeze([
   Object.freeze({
+    version: '1.4.0',
+    summary: 'Improved battery and charger label scanning, mobile profile layouts, and first-run guidance.',
+    changes: Object.freeze([
+      'Improved offline OCR and parsed-value extraction for battery and charger labels.',
+      'Added photo cropping before OCR so users can focus scans on the relevant label.',
+      'Improved responsive layouts for profile forms on narrow mobile screens.',
+      'Updated donation options with ShareTheMeal and removed email address collection.',
+      'Added localized onboarding and step-by-step tutorial guidance.'
+    ])
+  }),
+  Object.freeze({
     version: '1.3.0',
     summary: 'This release includes the following improvements.',
     changes: Object.freeze([
