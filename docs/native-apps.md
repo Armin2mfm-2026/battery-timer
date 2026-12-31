@@ -39,6 +39,22 @@ installed store apps until the updated iOS/Android builds are released and users
 install those updates. This is required by the app stores; there is no silent
 web-code update mechanism for the native binaries.
 
+## Offline label OCR
+
+The build scripts copy the Tesseract worker, WebAssembly core, and English
+trained-data model from the installed npm dependencies into the app assets.
+They are bundled locally, so label scanning does not depend on a third-party
+CDN. Native builds use the uncompressed model filename expected by Android's
+asset packaging; PWA builds retain the smaller gzip model. `public/ocr/` is
+generated during builds and should not be committed.
+
+For the recognized Amazon Basics AAA NiMH label, if OCR misses the tiny
+capacity print after identifying the brand, size, and chemistry, the app
+suggests 850 mAh and explicitly asks the user to verify it against the label.
+Charger scans also retry a rotated, contrast-sharpened label crop and convert
+explicit output ratings in amps to milliamps. Slot count is left for the user
+to enter when it is not printed on the label.
+
 ## Release checklist
 
 1. Update `version` in `package.json` and `package-lock.json`.
@@ -54,10 +70,12 @@ web-code update mechanism for the native binaries.
 The PWA checks `public/app-version.json` on its own origin. Native builds need
 `VITE_APP_UPDATE_MANIFEST_URL` set to the publisher's HTTPS manifest URL before
 building; ensure that endpoint permits cross-origin reads if hosted on a
-different origin. When a higher version is found, the app shows an update
-dialog and, if notifications are enabled and permitted, sends a local device
-notification. This is not remote push delivery; remote push requires a
-separately configured push provider and backend.
+different origin. The app checks at launch and when it returns to the foreground.
+When a higher version is found, it shows a dismissible update banner. The update
+action reloads the PWA or opens the configured native store link. If notifications
+are enabled and permitted, the app also sends a local device notification. This
+is not remote push delivery; remote push requires a separately configured push
+provider and backend.
 
 Native timer-completion notifications are scheduled with the operating system
 when a timer starts, so they can appear in the system notification center while
@@ -81,9 +99,10 @@ Client-visible URLs and contact details are centralized in `src/config/links.js`
 Copy `.env.example` to `.env.local` and set the `VITE_*` values for a deployment;
 Vite embeds these values at build time, so rebuild and sync native apps after
 changing them. Do not put secret keys or private credentials in these variables.
-PayPal is hidden until `VITE_PAYPAL_PAYMENT_URL` is configured. Replace example
-contact details, payment destinations, and wallet addresses with publisher-owned
-values before release.
+The ShareTheMeal button opens its campaign page; Revolut and cryptocurrency
+options are configured for VoltGuard Pro support. Replace example contact
+details, payment destinations, and wallet addresses with publisher-owned values
+before release.
 
 ## Platform limitations
 

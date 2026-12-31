@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "tutorialVersion": "1.0.0",
+  "generatedAt": "2026-12-24T13:31:05.416Z",
+  "notes": "Candidate tutorial media staged for Human-in-the-Loop approval. These files are quarantined and never shipped or precached until explicitly approved.",
+  "assets": [
+    {
+      "id": "tutorial-step1-overview",
+      "step": 1,
+      "phase": null,
+      "type": "image",
+      "format": "png",
+      "path": "pending/tutorial-step1-overview.png",
+      "preview": "pending/tutorial-step1-overview.png",
+      "width": 1280,
+      "height": 720,
+      "bytes": 111115,
+      "sha256": "db63e052051a7da696866b98ba4327ca610509faba5da957a1d16d9624d0ae44",
+      "altKey": "tutorialStep1Title",
+      "captionsKey": "tutorialStep1Body",
+      "status": "pending",
+      "approved_by": null,
+      "approved_at": null,
+      "rejection_reason": null,
+      "motion": {
+        "reducedMotionFallback": "static",
+        "fallbackRenderer": "built-in React/CSS illustration (no external media required)"
+      }
+    },
+    {
+      "id": "tutorial-step2-phase1-specs",
+      "step": 2,
+      "phase": 1,
+      "type": "image",
+      "format": "png",
+      "path": "pending/tutorial-step2-phase1-specs.png",
+      "preview": "pending/tutorial-step2-phase1-specs.png",
+      "width": 1280,
+      "height": 720,
+      "bytes": 90145,
+      "sha256": "c9e7f019f730022bae8c89a4255ec6f5189126efddf4464a6bf5ee1d76225630",
+      "altKey": "tutorialPhase1Title",
+      "captionsKey": "tutorialPhase1Body",
+      "status": "pending",
+      "approved_by": null,
+      "approved_at": null,
+      "rejection_reason": null,
+      "motion": {
+        "reducedMotionFallback": "static",
+        "fallbackRenderer": "built-in React/CSS illustration (no external media required)"
+      }
+    },
+    {
+      "id": "tutorial-step2-phase2-slot",
+      "step": 2,
+      "phase": 2,
+      "type": "image",
+      "format": "png",
+      "path": "pending/tutorial-step2-phase2-slot.png",
+      "preview": "pending/tutorial-step2-phase2-slot.png",
+      "width": 1280,
+      "height": 720,
+      "bytes": 124165,
+      "sha256": "c23b5a686623f671d2445f6bae7e8b66d967d04d7d5c8a6857d980487b975ad8",
+      "altKey": "tutorialPhase2Title",
+      "captionsKey": "tutorialPhase2Body",
+      "status": "pending",
+      "approved_by": null,
+      "approved_at": null,
+      "rejection_reason": null,
+      "motion": {
+        "reducedMotionFallback": "static",
+        "fallbackRenderer": "built-in React/CSS illustration (no external media required)"
+      }
+    },
+    {
+      "id": "tutorial-step2-phase3-timer",
+      "step": 2,
+      "phase": 3,
+      "type": "image",
+      "format": "png",
+      "path": "pending/tutorial-step2-phase3-timer.png",
+      "preview": "pending/tutorial-step2-phase3-timer.png",
+      "width": 1280,
+      "height": 720,
+      "bytes": 137167,
+      "sha256": "76a898c73098055337b77813e810bd029e8b17c169639c8a2160da73aaaef982",
+      "altKey": "tutorialPhase3Title",
+      "captionsKey": "tutorialPhase3Body",
+      "status": "pending",
+      "approved_by": null,
+      "approved_at": null,
+      "rejection_reason": null,
+      "motion": {
+        "reducedMotionFallback": "static",
+        "fallbackRenderer": "built-in React/CSS illustration (no external media required)"
+      }
+    }
+  ]
+}

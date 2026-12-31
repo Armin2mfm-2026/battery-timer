@@ -1,5 +1,11 @@
 node_modules/
 dist/
+/public/ocr/
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+eng.traineddata
 .idea/
 .env
 .env.*

@@ -1,4 +1,4 @@
-const env = import.meta.env;
+const env = import.meta.env || {};
 
 const getEnvValue = (key, fallback = '') => env[key]?.trim() || fallback;
 
@@ -13,17 +13,16 @@ export const APP_LINKS = Object.freeze({
     android: getEnvValue('VITE_ANDROID_PLAY_STORE_URL', 'https://play.google.com/store/search?q=VoltGuard%20Pro&c=apps')
   }),
   payments: Object.freeze({
-    paypal: getEnvValue('VITE_PAYPAL_PAYMENT_URL', 'https://www.paypal.com/donate/?hosted_button_id=YOUR_PAYPAL_BUTTON_ID'),
+    shareTheMeal: 'https://sharethemeal.org/en-us/campaigns',
     revolut: getEnvValue('VITE_REVOLUT_PAYMENT_URL', 'https://revolut.me/voltguard')
   }),
   wallets: Object.freeze({
-    bitcoin: getEnvValue('VITE_BITCOIN_WALLET', 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh'),
-    usdtTrc20: getEnvValue('VITE_USDT_TRC20_WALLET', 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t')
-  }),
-  ocrScript: getEnvValue('VITE_OCR_SCRIPT_URL', 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js')
+    bitcoin: getEnvValue('VITE_BITCOIN_WALLET', 'bc1qvews6kfvdzezrvuzxv2uqg03geccj2799wgkw4'),
+    usdtTrc20: getEnvValue('VITE_USDT_TRC20_WALLET', '0x0D3098cddD2a604942188f26f339043C08dD2bc7')
+  })
 });
 
-export const getPaymentUrl = (provider, email = '') => {
+export const getPaymentUrl = (provider) => {
   const paymentUrl = APP_LINKS.payments[provider];
   if (!paymentUrl) return null;
 
@@ -31,7 +30,6 @@ export const getPaymentUrl = (provider, email = '') => {
   if (url.protocol !== 'https:') {
     throw new Error(`The ${provider} payment URL must use HTTPS.`);
   }
-  if (email) url.searchParams.set(provider === 'paypal' ? 'email' : 'reference', email);
   return url.toString();
 };
 

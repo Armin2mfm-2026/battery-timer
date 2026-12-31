@@ -2,9 +2,50 @@
  * The app registers this worker relative to its configured deployment base.
  * Push delivery still requires a VAPID subscription flow and a server sender.
  */
-const CACHE_NAME = 'voltguard-pro-runtime-v1';
+const CACHE_NAME = 'voltguard-pro-runtime-v3';
+const TUTORIAL_CACHE_PREFIX = 'voltguard-pro-tutorial-';
+const TUTORIAL_MANIFEST_PATH = 'tutorial/manifest.json';
 
+let tutorialCacheName = null;
+let approvedTutorialPaths = new Set();
 let settingsDatabasePromise;
+
+const getScopeUrl = (relativePath) => new URL(relativePath, self.registration.scope);
+
+// Loads the build-generated approved-media manifest and precaches only assets
+// that carry explicit HITL approval. Pending/rejected files are never listed or
+// cached, and any direct request for them is rejected by the fetch gate below.
+const loadApprovedTutorialAssets = async () => {
+  try {
+    const manifestUrl = getScopeUrl(TUTORIAL_MANIFEST_PATH);
+    const response = await fetch(manifestUrl, { cache: 'no-store' });
+    if (!response.ok) {
+      approvedTutorialPaths = new Set();
+      return;
+    }
+    const manifest = await response.json();
+    const version = String(manifest?.tutorialVersion || '1.0.0').replace(/[^A-Za-z0-9._-]/g, '-');
+    tutorialCacheName = `${TUTORIAL_CACHE_PREFIX}${version}`;
+    const paths = new Set();
+    const urls = [];
+    const assets = Array.isArray(manifest?.assets) ? manifest.assets : [];
+    for (const asset of assets) {
+      if (!asset || asset.status !== 'approved' || typeof asset.url !== 'string') continue;
+      if (!/^tutorial\/[A-Za-z0-9._-]+$/.test(asset.url)) continue;
+      const absoluteUrl = getScopeUrl(asset.url);
+      paths.add(absoluteUrl.pathname);
+      urls.push(absoluteUrl.href);
+    }
+    approvedTutorialPaths = paths;
+    if (urls.length > 0 && tutorialCacheName) {
+      const tutorialCache = await caches.open(tutorialCacheName);
+      await tutorialCache.addAll(urls);
+    }
+  } catch (error) {
+    approvedTutorialPaths = new Set();
+    console.warn('[SW] Could not load approved tutorial media manifest:', error);
+  }
+};
 
 const getSettingsDatabase = () => {
   if (!settingsDatabasePromise) {
@@ -92,26 +133,69 @@ const arePushNotificationsEnabled = async () => {
 };
 
 self.addEventListener('install', (event) => {
-  self.skipWaiting();
+  event.waitUntil((async () => {
+    await loadApprovedTutorialAssets();
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
+    await loadApprovedTutorialAssets();
     const keys = await caches.keys();
-    await Promise.all(keys.filter((key) => key.startsWith('voltguard-pro-') && key !== CACHE_NAME)
-      .map((key) => caches.delete(key)));
+    await Promise.all(
+      keys
+        .filter(
+          (key) =>
+            key.startsWith('voltguard-pro-') &&
+            key !== CACHE_NAME &&
+            key !== tutorialCacheName
+        )
+        .map((key) => caches.delete(key))
+    );
     await self.clients.claim();
   })());
 });
 
 // Runtime cache for same-origin app assets; network-first keeps deployed updates fresh.
+// Approved tutorial media lives in a versioned cache and is only served after
+// matching the build-generated approval manifest.
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  const tutorialRootPath = new URL('tutorial/', self.registration.scope).pathname;
+  const tutorialManifestPath = getScopeUrl(TUTORIAL_MANIFEST_PATH).pathname;
+  const isTutorialPath = url.pathname.startsWith(tutorialRootPath) && url.pathname !== tutorialManifestPath;
+
   event.respondWith((async () => {
+    if (isTutorialPath) {
+      if (!approvedTutorialPaths.has(url.pathname)) {
+        await loadApprovedTutorialAssets();
+      }
+      if (!approvedTutorialPaths.has(url.pathname) || !tutorialCacheName) {
+        return new Response('Not found', {
+          status: 404,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+        });
+      }
+      const tutorialCache = await caches.open(tutorialCacheName);
+      const cachedTutorial = await tutorialCache.match(request);
+      if (cachedTutorial) return cachedTutorial;
+      try {
+        const response = await fetch(request);
+        if (response && response.ok) await tutorialCache.put(request, response.clone());
+        return response;
+      } catch (error) {
+        return new Response('Approved tutorial media is unavailable offline.', {
+          status: 503,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+        });
+      }
+    }
+
     const cache = await caches.open(CACHE_NAME);
     try {
       const response = await fetch(request);

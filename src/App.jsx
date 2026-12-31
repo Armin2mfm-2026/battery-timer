@@ -2,13 +2,22 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import packageJson from '../package.json';
 import { APP_LINKS, getContactUrl, getPaymentUrl } from './config/links.js';
 import { APP_RELEASE_HISTORY } from './config/appReleases.js';
+import { getTutorialCopy } from './config/tutorialCopy.js';
+import ProfilePhotoCropModal from './ProfilePhotoCropModal.jsx';
+import {
+  getKnownBatteryCapacitySuggestion,
+  getKnownBatteryVoltageSuggestion,
+  parseBatteryOcr,
+  parseChargerOcr
+} from './utils/profileOcr.js';
+import { getPixelCropBounds } from './utils/profileCrop.js';
 import { AppLauncher } from '@capacitor/app-launcher';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { 
   Zap, BatteryCharging, AlertTriangle, ShieldCheck, Plus, Trash2, Edit3, 
   Play, Pause, RefreshCw, Volume2, VolumeX, Settings, Bell, Info, Save, 
   CheckCircle2, Clock, Battery, BatteryFull, Layers, HelpCircle, ChevronRight,
-  Flame, Award, Sparkles, Moon, Sun, ArrowUpRight, Globe, DollarSign, 
+  Flame, Award, Sparkles, Moon, Sun, ArrowUpRight, Globe,
   ShieldAlert, ChevronLeft, Video, Image as ImageIcon, X, ExternalLink, CreditCard, Mail, Key, Heart, MessageSquare, Send, Copy, Check, TrendingUp,
   Download, Upload, Cloud, CloudRain, CloudUpload, CloudDownload, RefreshCw as SyncIcon
 } from 'lucide-react';
@@ -18,15 +27,10 @@ const TERMS_VERSION = '1.0.0';
 const TERMS_EFFECTIVE_DATE = '2026-11-10';
 const TERMS_STORAGE_KEY = 'voltguard_terms_acceptance';
 const APP_VERSION = packageJson.version;
-const APP_VERSION_STORAGE_KEY = 'voltguard_app_version_seen';
 const NOTIFICATION_ONBOARDING_STORAGE_KEY = 'voltguard_notification_onboarding_done';
 const APP_UPDATE_NOTIFIED_VERSION_STORAGE_KEY = 'voltguard_app_update_notified_version';
 const APP_UPDATE_MANIFEST_URL = import.meta.env.VITE_APP_UPDATE_MANIFEST_URL?.trim() || '';
 const TIMER_NOTIFICATION_CHANNEL_ID = 'timer-completion';
-const CURRENT_RELEASE = APP_RELEASE_HISTORY.find(release => release.version === APP_VERSION) || {
-  version: APP_VERSION,
-  summary: 'Open Settings to review the latest release information.'
-};
 const getNativeNotificationId = (slotId) => {
   let hash = 2166136261;
   for (let index = 0; index < slotId.length; index++) {
@@ -154,16 +158,13 @@ const TRANSLATIONS = {
     alert50Desc: "Battery has reached ~50% of original factory capacity due to wear.",
     alert30Title: "🚨 Critical Battery Warning (30% Capacity)",
     alert30Desc: "Battery capacity is critically low (~30%). Immediate replacement recommended.",
-    donateTitle: "Keep VoltGuard Pro Running & Online",
-    donateDesc: "Your voluntary contribution directly supports server maintenance, continuous battery profile updates, and keeps this tool free. Donate whatever you want!",
-    donateButton: "Support via PayPal, Revolut or Crypto",
+    donateTitle: "Donation options",
+    donateDesc: "Choose what to support: ShareTheMeal campaigns, or VoltGuard Pro via Revolut or cryptocurrency.",
     donateOptionsButton: "More donation options",
-    supportActiveUntil: "Supporter Status Active Until:",
-    emailLabel: "Your Email Address (for Receipt & Supporter Badge):",
-    payWithPaypal: "Donate with PayPal",
+    shareTheMeal: "ShareTheMeal",
+    donationOptionsHelp: "ShareTheMeal opens its campaign page. Revolut and crypto options support VoltGuard Pro.",
+    cryptoDonationLabel: "Cryptocurrency donations",
     payWithRevolut: "Donate with Revolut",
-    secureCheckout: "Secure Supporter Contribution Gateway",
-    paymentSuccess: "✨ Thank you! Supporter Status Verified Successfully!",
     alarmSoundLabel: "Completion Alarm Sound",
     notificationsLabel: "Push Notifications",
     enable: "Enable",
@@ -269,17 +270,19 @@ const TRANSLATIONS = {
     alert50Desc: "ظرفیت باتری به دلیل استهلاک به حدود ۵۰٪ کاهش یافته است.",
     alert30Title: "🚨 هشدار بحرانی باتری (ظرفیت ۳۰٪)",
     alert30Desc: "ظرفیت باتری به شدت کاهش یافته (~۳۰٪). تعویض فوری توصیه می‌شود.",
-    donateTitle: "کمک به بقا و توسعه ولتشیلد پرو",
-    donateDesc: "کمک داوطلبانه شما مستقیماً صرف نگهداری سرورها می‌شود. هر مبلغی که تمایل دارید اهدا کنید.",
-    donateButton: "حمایت مالی از طریق پی‌پال، ریولوت یا ارز دیجیتال",
-    supportActiveUntil: "وضعیت حامی فعال تا:",
-    emailLabel: "آدرس ایمیل شما:",
-    payWithPaypal: "پرداخت با PayPal",
-    payWithRevolut: "پرداخت با Revolut",
-    secureCheckout: "درگاه امن حمایت مالی",
-    paymentSuccess: "✨ از حمایت شما سپاسگزاریم!",
+    donateTitle: "گزینه‌های کمک مالی",
+    donateDesc: "انتخاب کنید از چه چیزی حمایت کنید: کارزارهای ShareTheMeal یا VoltGuard Pro از طریق Revolut و رمزارز.",
+    donateOptionsButton: "گزینه‌های بیشتر کمک مالی",
+    shareTheMeal: "ShareTheMeal",
+    donationOptionsHelp: "ShareTheMeal صفحه کارزارهای خود را باز می‌کند. گزینه‌های Revolut و رمزارز از VoltGuard Pro حمایت می‌کنند.",
+    cryptoDonationLabel: "کمک مالی با رمزارز",
+    payWithRevolut: "کمک مالی با Revolut",
     alarmSoundLabel: "صدای زنگ هشدار اتمام شارژ",
     notificationsLabel: "اعلان‌های پوش",
+    notificationOnboardingTitle: "فعال‌سازی اعلان‌ها؟",
+    notificationOnboardingDescription: "اجازه دهید اعلان‌ها برای یادآورهای زمان‌سنج باتری و هشدارهای مهم به‌روزرسانی برنامه نمایش داده شوند. می‌توانید این تنظیم را هر زمان در تنظیمات تغییر دهید.",
+    notificationOnboardingEnable: "فعال‌سازی اعلان‌ها",
+    notificationOnboardingLater: "فعلاً نه",
     enable: "فعال",
     disable: "غیرفعال",
     btcWalletTitle: "کیف پول بیت‌کوین (BTC)",
@@ -351,17 +354,19 @@ const TRANSLATIONS = {
     alert50Desc: "La batteria ha raggiunto circa il 50% della capacità originale.",
     alert30Title: "🚨 Avviso Critico Batteria (Capacità 30%)",
     alert30Desc: "Capacità della batteria criticamente bassa (~30%). Si consiglia la sostituzione.",
-    donateTitle: "Aiutaci a mantenere VoltGuard Pro attivo e online",
-    donateDesc: "Il tuo contributo volontario sostiene i costi dei server. Dona quanto desideri!",
-    donateButton: "Dona via PayPal, Revolut o Crypto",
-    supportActiveUntil: "Stato sostenitore attivo fino al:",
-    emailLabel: "Indirizzo Email:",
-    payWithPaypal: "Dona con PayPal",
+    donateTitle: "Opzioni di donazione",
+    donateDesc: "Scegli cosa sostenere: le campagne ShareTheMeal oppure VoltGuard Pro tramite Revolut o criptovalute.",
+    donateOptionsButton: "Altre opzioni di donazione",
+    shareTheMeal: "ShareTheMeal",
+    donationOptionsHelp: "ShareTheMeal apre la pagina delle campagne. Le opzioni Revolut e criptovalute sostengono VoltGuard Pro.",
+    cryptoDonationLabel: "Donazioni in criptovaluta",
     payWithRevolut: "Dona con Revolut",
-    secureCheckout: "Gateway Donazioni Sicuro",
-    paymentSuccess: "✨ Grazie! Donazione verificata con successo!",
     alarmSoundLabel: "Suono Allarme Completamento",
     notificationsLabel: "Notifiche Push",
+    notificationOnboardingTitle: "Attivare le notifiche?",
+    notificationOnboardingDescription: "Consenti le notifiche per i promemoria del timer batteria e gli avvisi importanti sugli aggiornamenti dell’app. Puoi modificare questa impostazione in qualsiasi momento nelle Impostazioni.",
+    notificationOnboardingEnable: "Attiva notifiche",
+    notificationOnboardingLater: "Non ora",
     enable: "Abilita",
     disable: "Disabilita",
     btcWalletTitle: "Indirizzo Bitcoin (BTC)",
@@ -433,17 +438,19 @@ const TRANSLATIONS = {
     alert50Desc: "La batería ha alcanzado ~50% de su capacidad original por desgaste.",
     alert30Title: "🚨 Advertencia Crítica de Batería (Capacidad 30%)",
     alert30Desc: "Capacidad críticamente baja (~30%). Se recomienda reemplazo inmediato.",
-    donateTitle: "Ayúdanos a mantener VoltGuard Pro en funcionamiento",
-    donateDesc: "Tu contribución voluntaria apoya el mantenimiento. ¡Dona lo que quieras!",
-    donateButton: "Donar vía PayPal, Revolut o Cripto",
-    supportActiveUntil: "Estado de mecenas activo hasta:",
-    emailLabel: "Correo Electrónico:",
-    payWithPaypal: "Donar con PayPal",
+    donateTitle: "Opciones de donación",
+    donateDesc: "Elige qué apoyar: campañas de ShareTheMeal o VoltGuard Pro mediante Revolut o criptomonedas.",
+    donateOptionsButton: "Más opciones de donación",
+    shareTheMeal: "ShareTheMeal",
+    donationOptionsHelp: "ShareTheMeal abre su página de campañas. Revolut y las criptomonedas apoyan VoltGuard Pro.",
+    cryptoDonationLabel: "Donaciones con criptomonedas",
     payWithRevolut: "Donar con Revolut",
-    secureCheckout: "Pasarela de Donaciones Segura",
-    paymentSuccess: "✨ ¡Gracias! Donación verificada con éxito.",
     alarmSoundLabel: "Sonido de Alarma de Carga",
     notificationsLabel: "Notificaciones Push",
+    notificationOnboardingTitle: "¿Activar notificaciones?",
+    notificationOnboardingDescription: "Permite notificaciones para los recordatorios del temporizador de batería y avisos importantes de actualizaciones de la app. Puedes cambiar esto en cualquier momento en Ajustes.",
+    notificationOnboardingEnable: "Activar notificaciones",
+    notificationOnboardingLater: "Ahora no",
     enable: "Habilitar",
     disable: "Deshabilitar",
     btcWalletTitle: "Billetera Bitcoin (BTC)",
@@ -515,17 +522,19 @@ const TRANSLATIONS = {
     alert50Desc: "由于正常老化，电池容量已降至原始容量的 ~50%。",
     alert30Title: "🚨 电池严重警告（30% 容量）",
     alert30Desc: "电池容量极低 (~30%)，强烈建议更换新电池。",
-    donateTitle: "支持 VoltGuard Pro 保持在线运营",
-    donateDesc: "您的自愿捐助直接用于服务器维护。金额随意，感谢支持！",
-    donateButton: "通过 PayPal、Revolut 或加密货币捐赠",
-    supportActiveUntil: "支持者状态有效期至：",
-    emailLabel: "电子邮箱：",
-    payWithPaypal: "通过 PayPal 捐赠",
+    donateTitle: "捐赠选项",
+    donateDesc: "选择支持对象：ShareTheMeal 活动，或通过 Revolut 和加密货币支持 VoltGuard Pro。",
+    donateOptionsButton: "更多捐赠方式",
+    shareTheMeal: "ShareTheMeal",
+    donationOptionsHelp: "ShareTheMeal 将打开其活动页面。Revolut 和加密货币选项用于支持 VoltGuard Pro。",
+    cryptoDonationLabel: "加密货币捐赠",
     payWithRevolut: "通过 Revolut 捐赠",
-    secureCheckout: "安全捐赠网关",
-    paymentSuccess: "✨ 感谢您的支持！",
     alarmSoundLabel: "充电完成提示音",
     notificationsLabel: "推送通知",
+    notificationOnboardingTitle: "启用通知？",
+    notificationOnboardingDescription: "允许接收电池计时器提醒和重要应用更新提醒的通知。你可以随时在设置中更改。",
+    notificationOnboardingEnable: "启用通知",
+    notificationOnboardingLater: "暂不",
     enable: "开启",
     disable: "关闭",
     btcWalletTitle: "比特币 (BTC) 钱包地址",
@@ -597,17 +606,19 @@ const TRANSLATIONS = {
     alert50Desc: "La pile a atteint ~50% de sa capacité d'usine d'origine.",
     alert30Title: "🚨 Avertissement critique de pile (Capacité 30%)",
     alert30Desc: "Capacité de la pile critique (~30%). Remplacement recommandé.",
-    donateTitle: "Aidez-nous à maintenir VoltGuard Pro en ligne",
-    donateDesc: "Votre contribution volontaire soutient les frais de serveur. Donnez ce que vous voulez !",
-    donateButton: "Soutenir via PayPal, Revolut ou Crypto",
-    supportActiveUntil: "Statut de soutien actif jusqu'au :",
-    emailLabel: "Adresse Email:",
-    payWithPaypal: "Donner avec PayPal",
+    donateTitle: "Options de don",
+    donateDesc: "Choisissez votre soutien : les campagnes ShareTheMeal ou VoltGuard Pro via Revolut ou les cryptomonnaies.",
+    donateOptionsButton: "Plus d’options de don",
+    shareTheMeal: "ShareTheMeal",
+    donationOptionsHelp: "ShareTheMeal ouvre sa page de campagnes. Revolut et les cryptomonnaies soutiennent VoltGuard Pro.",
+    cryptoDonationLabel: "Dons en cryptomonnaie",
     payWithRevolut: "Donner avec Revolut",
-    secureCheckout: "Passerelle de Don Sécurisée",
-    paymentSuccess: "✨ Merci ! Don vérifié avec succès !",
     alarmSoundLabel: "Son de l'alarme de fin",
     notificationsLabel: "Notifications Push",
+    notificationOnboardingTitle: "Activer les notifications ?",
+    notificationOnboardingDescription: "Autorisez les notifications pour les rappels du minuteur de batterie et les alertes importantes de mise à jour de l’application. Vous pouvez modifier ce choix à tout moment dans les Paramètres.",
+    notificationOnboardingEnable: "Activer les notifications",
+    notificationOnboardingLater: "Plus tard",
     enable: "Activer",
     disable: "Désactiver",
     btcWalletTitle: "Adresse Bitcoin (BTC)",
@@ -678,17 +689,19 @@ const TRANSLATIONS = {
     alert50Desc: "Der Akku hat durch Verschleiß ~50% der Ursprungskapazität erreicht.",
     alert30Title: "🚨 Kritische Batteriewarnung (30% Kapazität)",
     alert30Desc: "Akkukapazität kritisch niedrig (~30%). Sofortiger Austausch empfohlen.",
-    donateTitle: "Helfen Sie uns, VoltGuard Pro online zu halten",
-    donateDesc: "Ihr freiwilliger Beitrag unterstützt die Serverwartung. Spenden Sie nach Wunsch!",
-    donateButton: "Spenden via PayPal, Revolut oder Crypto",
-    supportActiveUntil: "Unterstützer-Status aktiv bis:",
-    emailLabel: "E-Mail-Adresse:",
-    payWithPaypal: "Mit PayPal spenden",
+    donateTitle: "Spendenoptionen",
+    donateDesc: "Wählen Sie, was Sie unterstützen möchten: ShareTheMeal-Kampagnen oder VoltGuard Pro über Revolut oder Kryptowährung.",
+    donateOptionsButton: "Weitere Spendenoptionen",
+    shareTheMeal: "ShareTheMeal",
+    donationOptionsHelp: "ShareTheMeal öffnet die Kampagnenseite. Revolut und Kryptowährungen unterstützen VoltGuard Pro.",
+    cryptoDonationLabel: "Kryptowährungsspenden",
     payWithRevolut: "Mit Revolut spenden",
-    secureCheckout: "Sicheres Spenden-Gateway",
-    paymentSuccess: "✨ Vielen Dank! Spende erfolgreich verifiziert!",
     alarmSoundLabel: "Alarmton bei Ladeende",
     notificationsLabel: "Push-Benachrichtigungen",
+    notificationOnboardingTitle: "Benachrichtigungen aktivieren?",
+    notificationOnboardingDescription: "Erlaube Benachrichtigungen für Batterie-Timer-Erinnerungen und wichtige App-Update-Hinweise. Du kannst dies jederzeit in den Einstellungen ändern.",
+    notificationOnboardingEnable: "Benachrichtigungen aktivieren",
+    notificationOnboardingLater: "Jetzt nicht",
     enable: "Aktivieren",
     disable: "Deaktivieren",
     btcWalletTitle: "Bitcoin (BTC) Wallet-Adresse",
@@ -760,17 +773,19 @@ const TRANSLATIONS = {
     alert50Desc: "وصلت سعة البطارية إلى ~50% من السعة الأصلية للمصنع بسبب الاستهلاك.",
     alert30Title: "🚨 تحذير حرج للبطارية (سعة 30%)",
     alert30Desc: "سعة البطارية منخفضة جداً (~30%). يوصى بالاستبدال الفوري.",
-    donateTitle: "ساهم في استمرار تشغيل وتطوير VoltGuard Pro",
-    donateDesc: "مساهمتك الطوعية تدعم صيانة الخوادم. تبرع بالمبلغ الذي تناسبك!",
-    donateButton: "الدعم عبر PayPal أو Revolut أو العملات الرقمية",
-    supportActiveUntil: "حالة الداعم نشطة حتى:",
-    emailLabel: "البريد الإلكتروني:",
-    payWithPaypal: "التبرع عبر PayPal",
+    donateTitle: "خيارات التبرع",
+    donateDesc: "اختر ما تريد دعمه: حملات ShareTheMeal أو VoltGuard Pro عبر Revolut أو العملات الرقمية.",
+    donateOptionsButton: "المزيد من خيارات التبرع",
+    shareTheMeal: "ShareTheMeal",
+    donationOptionsHelp: "يفتح ShareTheMeal صفحة حملاته. خيارات Revolut والعملات الرقمية تدعم VoltGuard Pro.",
+    cryptoDonationLabel: "التبرع بالعملات الرقمية",
     payWithRevolut: "التبرع عبر Revolut",
-    secureCheckout: "بوابة التبرع الآمنة",
-    paymentSuccess: "✨ شكراً لك! تم التحقق بنجاح!",
     alarmSoundLabel: "صوت تنبيه اكتمال الشحن",
     notificationsLabel: "إشعارات الدفع",
+    notificationOnboardingTitle: "تفعيل الإشعارات؟",
+    notificationOnboardingDescription: "اسمح بالإشعارات لتذكيرات مؤقت البطارية وتنبيهات تحديثات التطبيق المهمة. يمكنك تغيير ذلك في أي وقت من الإعدادات.",
+    notificationOnboardingEnable: "تفعيل الإشعارات",
+    notificationOnboardingLater: "ليس الآن",
     enable: "تمكين",
     disable: "تعطيل",
     btcWalletTitle: "عنوان محفظة بيتكوين (BTC)",
@@ -842,17 +857,19 @@ const TRANSLATIONS = {
     alert50Desc: "経年劣化により、バッテリー容量が工場出荷時の ~50% に低下しました。",
     alert30Title: "🚨 バッテリー重大警告 (容量30%)",
     alert30Desc: "バッテリー容量が非常に低下しています (~30%)。速やかな交換をお勧めします。",
-    donateTitle: "VoltGuard Pro の運営継続をご支援ください",
-    donateDesc: "皆様からの自発的なご寄付がサーバー維持を支えます。お好きな金額をご寄付ください！",
-    donateButton: "PayPal・Revolut・暗号資産で支援する",
-    supportActiveUntil: "サポーター有効期限：",
-    emailLabel: "メールアドレス：",
-    payWithPaypal: "PayPalで寄付",
+    donateTitle: "寄付オプション",
+    donateDesc: "支援先を選択してください：ShareTheMealのキャンペーン、またはRevolut・暗号資産によるVoltGuard Proへの支援。",
+    donateOptionsButton: "その他の寄付方法",
+    shareTheMeal: "ShareTheMeal",
+    donationOptionsHelp: "ShareTheMealのキャンペーンページを開きます。Revolutと暗号資産の寄付はVoltGuard Proを支援します。",
+    cryptoDonationLabel: "暗号資産で寄付",
     payWithRevolut: "Revolutで寄付",
-    secureCheckout: "安全な支援決済ゲートウェイ",
-    paymentSuccess: "✨ ありがとうございます！",
     alarmSoundLabel: "完了アラーム音",
     notificationsLabel: "プッシュ通知",
+    notificationOnboardingTitle: "通知を有効にしますか？",
+    notificationOnboardingDescription: "バッテリータイマーのリマインダーや重要なアプリ更新のお知らせに関する通知を許可します。この設定は設定画面からいつでも変更できます。",
+    notificationOnboardingEnable: "通知を有効にする",
+    notificationOnboardingLater: "今はしない",
     enable: "有効",
     disable: "無効",
     btcWalletTitle: "ビットコイン (BTC) ウォレット",
@@ -924,17 +941,19 @@ const TRANSLATIONS = {
     alert50Desc: "A bateria atingiu ~50% da capacidade original de fábrica devido ao desgaste.",
     alert30Title: "🚨 Aviso Crítico da Bateria (Capacidade 30%)",
     alert30Desc: "Capacidade criticamente baixa (~30%). Substituição imediata recomendada.",
-    donateTitle: "Ajude-nos a manter o VoltGuard Pro online",
-    donateDesc: "Sua contribuição voluntária apoia a manutenção de servidores. Doe quanto quiser!",
-    donateButton: "Apoiar via PayPal, Revolut ou Cripto",
-    supportActiveUntil: "Status de apoiador ativo até:",
-    emailLabel: "Endereço de E-mail:",
-    payWithPaypal: "Doar com PayPal",
+    donateTitle: "Opções de doação",
+    donateDesc: "Escolha o que apoiar: campanhas do ShareTheMeal ou o VoltGuard Pro via Revolut ou criptomoedas.",
+    donateOptionsButton: "Mais opções de doação",
+    shareTheMeal: "ShareTheMeal",
+    donationOptionsHelp: "O ShareTheMeal abre a página das campanhas. Revolut e criptomoedas apoiam o VoltGuard Pro.",
+    cryptoDonationLabel: "Doações em criptomoedas",
     payWithRevolut: "Doar com Revolut",
-    secureCheckout: "Gateway de Doação Seguro",
-    paymentSuccess: "✨ Obrigado! Doação verificada com sucesso!",
     alarmSoundLabel: "Som de Alarme de Conclusão",
     notificationsLabel: "Notificações Push",
+    notificationOnboardingTitle: "Ativar notificações?",
+    notificationOnboardingDescription: "Permita notificações para lembretes do temporizador de bateria e alertas importantes de atualização do aplicativo. Você pode alterar isso a qualquer momento nas Configurações.",
+    notificationOnboardingEnable: "Ativar notificações",
+    notificationOnboardingLater: "Agora não",
     enable: "Ativar",
     disable: "Desativar",
     btcWalletTitle: "Endereço da Carteira Bitcoin (BTC)",
@@ -1006,17 +1025,19 @@ const TRANSLATIONS = {
     alert50Desc: "Емкость батареи снизилась примерно до 50% от заводской из-за износа.",
     alert30Title: "🚨 Критическое предупреждение (30% емкости)",
     alert30Desc: "Емкость батареи критически мала (~30%). Рекомендуется немедленная замена.",
-    donateTitle: "Помогите нам поддерживать VoltGuard Pro онлайн",
-    donateDesc: "Ваш добровольный вклад идет на оплату серверов. Пожертвуйте любую сумму!",
-    donateButton: "Поддержать через PayPal, Revolut или Крипто",
-    supportActiveUntil: "Статус спонсора активен до:",
-    emailLabel: "Электронная почта:",
-    payWithPaypal: "Через PayPal",
+    donateTitle: "Варианты пожертвования",
+    donateDesc: "Выберите, что поддержать: кампании ShareTheMeal или VoltGuard Pro через Revolut или криптовалюту.",
+    donateOptionsButton: "Другие варианты пожертвования",
+    shareTheMeal: "ShareTheMeal",
+    donationOptionsHelp: "ShareTheMeal откроет страницу кампаний. Revolut и криптовалюта поддерживают VoltGuard Pro.",
+    cryptoDonationLabel: "Пожертвования в криптовалюте",
     payWithRevolut: "Через Revolut",
-    secureCheckout: "Безопасный шлюз пожертвований",
-    paymentSuccess: "✨ Спасибо! Статус спонсора подтвержден!",
     alarmSoundLabel: "Звук сигнала завершения",
     notificationsLabel: "Push-уведомления",
+    notificationOnboardingTitle: "Включить уведомления?",
+    notificationOnboardingDescription: "Разрешите уведомления для напоминаний таймера батареи и важных оповещений об обновлениях приложения. Это можно изменить в любой момент в настройках.",
+    notificationOnboardingEnable: "Включить уведомления",
+    notificationOnboardingLater: "Не сейчас",
     enable: "Вкл",
     disable: "Выкл",
     btcWalletTitle: "Адрес Bitcoin (BTC) кошелька",
@@ -1365,13 +1386,31 @@ export default function App() {
 
   const [history, setHistory] = useState(() => JSON.parse(localStorage.getItem('batt_history')) || []);
   
-  const [settings, setSettings] = useState(() => JSON.parse(localStorage.getItem('batt_settings')) || {
-    audioAlerts: true,
-    pushNotifications: false,
-    selectedAlarmId: 'chime',
-    defaultEfficiency: 1.3,
-    language: 'en',
-    autoArchiveFinished: false
+  const [settings, setSettings] = useState(() => {
+    const defaultSettings = {
+      audioAlerts: true,
+      pushNotifications: false,
+      selectedAlarmId: 'chime',
+      defaultEfficiency: 1.3,
+      language: 'en',
+      autoArchiveFinished: false
+    };
+    try {
+      const onboardingLocale = localStorage.getItem('voltguard_locale_selected');
+      const parsed = JSON.parse(localStorage.getItem('batt_settings'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const merged = { ...defaultSettings, ...parsed };
+        if (typeof merged.language !== 'string' || merged.language.length === 0) {
+          merged.language = onboardingLocale || 'en';
+        }
+        return merged;
+      }
+      return { ...defaultSettings, language: onboardingLocale || 'en' };
+    } catch {
+      let onboardingLocale = null;
+      try { onboardingLocale = localStorage.getItem('voltguard_locale_selected'); } catch { /* ignore */ }
+      return { ...defaultSettings, language: onboardingLocale || 'en' };
+    }
   });
   const [termsAcceptance, setTermsAcceptance] = useState(() => {
     try {
@@ -1381,25 +1420,7 @@ export default function App() {
       return null;
     }
   });
-  const [appUpdateNotice, setAppUpdateNotice] = useState(() => {
-    try {
-      const previousVersion = localStorage.getItem(APP_VERSION_STORAGE_KEY);
-      const hasExistingInstall = [
-        'batt_settings',
-        'batt_profiles',
-        'batt_chargers',
-        TERMS_STORAGE_KEY
-      ].some(key => localStorage.getItem(key) !== null);
-      const shouldNotify = previousVersion
-        ? previousVersion !== APP_VERSION
-        : hasExistingInstall;
-      localStorage.setItem(APP_VERSION_STORAGE_KEY, APP_VERSION);
-      return shouldNotify ? CURRENT_RELEASE : null;
-    } catch (error) {
-      console.error('Could not read or save the app version:', error);
-      return CURRENT_RELEASE;
-    }
-  });
+  const [appUpdateNotice, setAppUpdateNotice] = useState(null);
   const [appUpdateChecking, setAppUpdateChecking] = useState(false);
   const [appUpdateFeedback, setAppUpdateFeedback] = useState('');
   const [termsAgreed, setTermsAgreed] = useState(false);
@@ -1434,15 +1455,8 @@ export default function App() {
   const fileInputRef = useRef(null);
 
   // --- Supporter / Donation State ---
-  const [subscription, setSubscription] = useState(() => JSON.parse(localStorage.getItem('batt_subscription')) || {
-    isSupporter: false,
-    expiresAt: null
-  });
-
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
-  const [checkoutEmail, setCheckoutEmail] = useState(() => localStorage.getItem('batt_user_email') || '');
   const [storageReady, setStorageReady] = useState(false);
-  const [paymentSuccessMsg, setPaymentSuccessMsg] = useState(false);
   
   const [copiedCrypto, setCopiedCrypto] = useState(null);
   const [selectedJiggleLogo, setSelectedJiggleLogo] = useState(null);
@@ -1460,120 +1474,276 @@ export default function App() {
   // Camera-assisted profile scanning (web/PWA and Capacitor-compatible file capture).
   const batteryScanInputRef = useRef(null);
   const chargerScanInputRef = useRef(null);
+  const profileOcrWorkerRef = useRef(null);
+  const profileOcrWorkerPromiseRef = useRef(null);
   const [profileScanStatus, setProfileScanStatus] = useState({ type: '', message: '' });
+  const [pendingProfilePhoto, setPendingProfilePhoto] = useState(null);
 
-  const loadTesseract = async () => {
-    if (window.Tesseract) return window.Tesseract;
-    if (!window.__voltGuardTesseractPromise) {
-      window.__voltGuardTesseractPromise = new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.src = APP_LINKS.ocrScript;
-        script.async = true;
-        script.onload = () => window.Tesseract ? resolve(window.Tesseract) : reject(new Error('OCR engine could not be initialized.'));
-        script.onerror = () => reject(new Error('Could not load the OCR engine. Check your internet connection.'));
-        document.head.appendChild(script);
+  const getProfileOcrWorker = () => {
+    if (profileOcrWorkerRef.current) return Promise.resolve(profileOcrWorkerRef.current);
+    if (!profileOcrWorkerPromiseRef.current) {
+      profileOcrWorkerPromiseRef.current = (async () => {
+        const Tesseract = await import('tesseract.js');
+        const worker = await Tesseract.createWorker('eng', Tesseract.OEM.LSTM_ONLY, {
+          workerPath: getAppAssetUrl('ocr/worker.min.js'),
+          corePath: getAppAssetUrl('ocr/core/'),
+          langPath: getAppAssetUrl('ocr/lang-data/4.0.0'),
+          gzip: import.meta.env.MODE !== 'native',
+          cacheMethod: 'write',
+          logger: ({ status, progress }) => {
+            const message = status === 'recognizing text'
+              ? `Reading label… ${Math.round(progress * 100)}%`
+              : 'Preparing the offline OCR engine…';
+            setProfileScanStatus(current => current.message === message
+              ? current
+              : { type: 'loading', message });
+          }
+        });
+        profileOcrWorkerRef.current = worker;
+        return worker;
+      })().catch(error => {
+        profileOcrWorkerPromiseRef.current = null;
+        throw error;
       });
     }
-    return window.__voltGuardTesseractPromise;
+    return profileOcrWorkerPromiseRef.current;
   };
 
-  const estimateVisibleChargerBays = async (file) => {
-    // Lightweight browser-side shape analysis: estimate dark, elongated bay cavities.
-    // This is a visual hint only; reflections, shadows and perspective can affect the count.
-    const bitmap = await createImageBitmap(file);
-    const canvas = document.createElement('canvas');
-    const width = 320;
-    const height = Math.max(120, Math.round(bitmap.height * width / bitmap.width));
-    canvas.width = width;
-    canvas.height = Math.min(320, height);
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close?.();
-    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const w = canvas.width, h = canvas.height;
-    const dark = new Uint8Array(w * h);
-    for (let i = 0; i < w * h; i++) {
-      const brightness = (data[i * 4] * 0.299) + (data[i * 4 + 1] * 0.587) + (data[i * 4 + 2] * 0.114);
-      dark[i] = brightness < 62 ? 1 : 0;
-    }
-    const visited = new Uint8Array(w * h);
-    const queue = new Int32Array(w * h);
-    const candidates = [];
-    for (let start = 0; start < w * h; start++) {
-      if (!dark[start] || visited[start]) continue;
-      let head = 0, tail = 0, minX = w, maxX = 0, minY = h, maxY = 0, area = 0;
-      queue[tail++] = start;
-      visited[start] = 1;
-      while (head < tail) {
-        const index = queue[head++], x = index % w, y = (index / w) | 0;
-        area++; minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
-        const neighbors = [x > 0 ? index - 1 : -1, x < w - 1 ? index + 1 : -1, y > 0 ? index - w : -1, y < h - 1 ? index + w : -1];
-        for (const next of neighbors) if (next >= 0 && dark[next] && !visited[next]) { visited[next] = 1; queue[tail++] = next; }
-      }
-      const boxW = maxX - minX + 1, boxH = maxY - minY + 1;
-      if (area >= 45 && area <= 2600 && boxW >= 7 && boxW <= 90 && boxH >= 16 && boxH <= 170 && boxH / boxW >= 1.15 && boxH / boxW <= 6) candidates.push({ area, x: minX, y: minY, w: boxW, h: boxH });
-    }
-    // Merge nested/overlapping dark components so a single bay is not counted twice.
-    const unique = candidates.filter((candidate, index) => !candidates.some((other, otherIndex) =>
-      otherIndex !== index && other.area > candidate.area &&
-      Math.abs(other.x - candidate.x) < Math.max(5, candidate.w * 0.35) &&
-      Math.abs(other.y - candidate.y) < Math.max(8, candidate.h * 0.25)
-    ));
-    return unique.length >= 1 && unique.length <= 16 ? unique.length : null;
+  const openProfileScanPicker = (inputRef) => {
+    const preparingMessage = 'Preparing the offline OCR engine…';
+    setProfileScanStatus({ type: 'loading', message: preparingMessage });
+    getProfileOcrWorker().then(() => {
+      setProfileScanStatus(current => current.message === preparingMessage
+        ? { type: 'success', message: 'OCR is ready. Capture or select the label photo.' }
+        : current);
+    }).catch(error => {
+      setProfileScanStatus(current => current.message === preparingMessage
+        ? { type: 'error', message: error.message || 'Could not prepare the offline OCR engine.' }
+        : current);
+    });
+    inputRef.current?.click();
   };
 
-  const handleProfileCameraScan = async (file, profileType) => {
+  const handleProfilePhotoSelected = (file, profileType) => {
     if (!file) return;
-    setProfileScanStatus({ type: 'loading', message: 'Reading image and extracting profile details…' });
+    setProfileScanStatus({ type: '', message: '' });
+    setPendingProfilePhoto({ file, profileType });
+  };
+
+  const handleProfilePhotoCropCancel = () => setPendingProfilePhoto(null);
+
+  const handleProfilePhotoCropScan = (crop) => {
+    if (!pendingProfilePhoto) return;
+    const { file, profileType } = pendingProfilePhoto;
+    setPendingProfilePhoto(null);
+    void handleProfileCameraScan(file, profileType, crop);
+  };
+
+  const prepareProfileOcrImage = async (file, profileType, fullFrame = false, rotationDegrees = 0, focusLabel = false, manualCrop = null) => {
+    const bitmap = await createImageBitmap(file);
+    const width = bitmap.width;
+    const height = bitmap.height;
+    let sx = 0, sy = 0, sw = width, sh = height;
+
+    if (manualCrop) {
+      ({ sx, sy, sw, sh } = getPixelCropBounds(manualCrop, width, height));
+    } else if (!fullFrame && profileType === 'battery' && height > width * 1.15) {
+      sx = Math.round(width * 0.02);
+      sw = Math.round(width * 0.96);
+      sy = Math.round(height * 0.35);
+      sh = Math.round(height * 0.3);
+    } else if (!fullFrame && profileType === 'charger' && focusLabel) {
+      sx = Math.round(width * 0.25);
+      sw = Math.round(width * 0.62);
+      sy = Math.round(height * 0.22);
+      sh = Math.round(height * 0.62);
+    }
+
+    const maxOutputEdge = fullFrame ? 2200 : 1800;
+    const scale = Math.min(focusLabel ? 8 : 3, maxOutputEdge / Math.max(sw, sh));
+    const drawWidth = Math.max(1, Math.round(sw * scale));
+    const drawHeight = Math.max(1, Math.round(sh * scale));
+    let source = bitmap;
+    if (focusLabel) {
+      const labelCanvas = document.createElement('canvas');
+      labelCanvas.width = drawWidth;
+      labelCanvas.height = drawHeight;
+      const labelContext = labelCanvas.getContext('2d', { willReadFrequently: true });
+      if (!labelContext) {
+        bitmap.close?.();
+        throw new Error('Could not prepare the photo for offline text recognition.');
+      }
+      labelContext.drawImage(bitmap, sx, sy, sw, sh, 0, 0, drawWidth, drawHeight);
+      const pixels = labelContext.getImageData(0, 0, drawWidth, drawHeight);
+      const gray = new Float32Array(drawWidth * drawHeight);
+      for (let index = 0; index < gray.length; index++) {
+        const pixelIndex = index * 4;
+        gray[index] = pixels.data[pixelIndex] * 0.299 +
+          pixels.data[pixelIndex + 1] * 0.587 +
+          pixels.data[pixelIndex + 2] * 0.114;
+      }
+      for (let y = 0; y < drawHeight; y++) {
+        for (let x = 0; x < drawWidth; x++) {
+          const index = y * drawWidth + x;
+          const sharpened = x > 0 && x < drawWidth - 1 && y > 0 && y < drawHeight - 1
+            ? gray[index] * 5 - gray[index - 1] - gray[index + 1] - gray[index - drawWidth] - gray[index + drawWidth]
+            : gray[index];
+          const value = Math.max(0, Math.min(255, 128 + (sharpened - 128) * 1.6));
+          const pixelIndex = index * 4;
+          pixels.data[pixelIndex] = value;
+          pixels.data[pixelIndex + 1] = value;
+          pixels.data[pixelIndex + 2] = value;
+        }
+      }
+      labelContext.putImageData(pixels, 0, 0);
+      source = labelCanvas;
+      sx = 0;
+      sy = 0;
+      sw = drawWidth;
+      sh = drawHeight;
+    }
+
+    const rotation = ((rotationDegrees % 360) + 360) % 360;
+    const swapsDimensions = rotation === 90 || rotation === 270;
+    const canvas = document.createElement('canvas');
+    canvas.width = swapsDimensions ? drawHeight : drawWidth;
+    canvas.height = swapsDimensions ? drawWidth : drawHeight;
+    const context = canvas.getContext('2d');
+    if (!context) {
+      bitmap.close?.();
+      throw new Error('Could not prepare the photo for offline text recognition.');
+    }
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+    if (rotation) {
+      context.translate(canvas.width / 2, canvas.height / 2);
+      context.rotate(rotation * Math.PI / 180);
+      context.drawImage(source, sx, sy, sw, sh, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight);
+    } else {
+      context.drawImage(source, sx, sy, sw, sh, 0, 0, drawWidth, drawHeight);
+    }
+    bitmap.close?.();
+    return canvas;
+  };
+
+  const handleProfileCameraScan = async (file, profileType, manualCrop = null) => {
+    if (!file) return;
+    setProfileScanStatus({ type: 'loading', message: 'Preparing the photo and reading its label…' });
     try {
-      const Tesseract = await loadTesseract();
-      const result = await Tesseract.recognize(file, 'eng');
-      const rawText = (result?.data?.text || '').replace(/\s+/g, ' ').trim();
-      if (!rawText) throw new Error('No readable text was found. Try a clearer, closer photo.');
+      const Tesseract = await import('tesseract.js');
+      const worker = await getProfileOcrWorker();
+      await worker.setParameters({ tessedit_pageseg_mode: Tesseract.PSM.SPARSE_TEXT });
+      const image = await prepareProfileOcrImage(file, profileType, false, 0, false, manualCrop);
+      const result = await worker.recognize(image);
+      let rawText = result?.data?.text || '';
+      let batteryPatch = profileType === 'battery' ? parseBatteryOcr(rawText) : null;
 
       if (profileType === 'battery') {
-        const patch = {};
-        const capacity = rawText.match(/(?:capacity|cap\.?|typ(?:ical)?)?\s*[:=]?\s*(\d{3,5})\s*m\s*a\s*h/i) || rawText.match(/(\d{3,5})\s*m\s*a\s*h/i);
-        const voltage = rawText.match(/(\d+(?:[.,]\d+)?)\s*v(?:olt)?\b/i);
-        const size = rawText.match(/\b(AA\/AAA|AAA|AA|18650|14500|C|D)\b/i);
-        const chemistry = rawText.match(/\b(NiMH|Ni-MH|Li[- ]?ion|Lithium[- ]?ion|Alkaline)\b/i);
-        const thermal = rawText.match(/(?:max(?:imum)?\s*)?(\d{2})\s*°?\s*C\b/i);
-        const modelLine = rawText.split(/[.!?]/).map(x => x.trim()).find(x => x.length >= 3);
-        if (capacity) patch.capacity = Number(capacity[1]);
-        if (voltage) patch.voltage = Number(voltage[1].replace(',', '.'));
-        if (size) patch.size = size[1].toUpperCase().replace('AA/AAA', 'AA');
-        if (chemistry) patch.type = /nimh|ni-mh/i.test(chemistry[1]) ? 'NiMH' : /alkaline/i.test(chemistry[1]) ? 'Alkaline' : 'Li-ion';
-        if (thermal) patch.thermalLimitC = Number(thermal[1]);
-        if (!editingBatteryProfile.name && modelLine) patch.name = modelLine.slice(0, 70);
-        setEditingBatteryProfile(prev => ({ ...prev, ...patch }));
-        const found = Object.keys(patch);
-        setProfileScanStatus({ type: 'success', message: found.length ? `Detected: ${found.join(', ')}. Please verify the values before saving.` : 'Text was read, but no supported battery fields were confidently identified. Please enter the values manually.' });
-      } else {
-        const patch = {};
-        const slotMatch = rawText.match(/\b(\d{1,2})\s*[- ]?(?:slot|bay|channel)s?\b/i) || rawText.match(/\b(?:slots?|bays?)\s*[:=]?\s*(\d{1,2})\b/i);
-        let visualBayCount = null;
-        try { visualBayCount = await estimateVisibleChargerBays(file); } catch (visionError) { /* OCR can still populate the form when visual analysis is unavailable. */ }
-        const aaCurrent = rawText.match(/AA[^\d]{0,20}(\d{2,4})\s*mA/i) || rawText.match(/(\d{2,4})\s*mA[^\n]{0,12}AA/i);
-        const aaaCurrent = rawText.match(/AAA[^\d]{0,20}(\d{2,4})\s*mA/i) || rawText.match(/(\d{2,4})\s*mA[^\n]{0,12}AAA/i);
-        const detectedTypes = [];
-        if (/AA\s*\/\s*AAA|AA\s*\+\s*AAA|AA\s*&\s*AAA|AA\s+AAA/i.test(rawText)) detectedTypes.push('AA/AAA Combined');
-        else {
-          if (/\bAA\b/i.test(rawText)) detectedTypes.push('AA');
-          if (/\bAAA\b/i.test(rawText)) detectedTypes.push('AAA');
+        const required = ['name', 'size', 'type', 'capacity', 'voltage'];
+        const batteryContext = { ...editingBatteryProfile, ...batteryPatch };
+        const capacitySuggestion = getKnownBatteryCapacitySuggestion(batteryContext);
+        const voltageSuggestion = getKnownBatteryVoltageSuggestion(batteryContext);
+        const needsFullFrame = required.some(field => {
+          if (batteryPatch[field] != null || editingBatteryProfile[field]) return false;
+          if (field === 'capacity' && capacitySuggestion != null) return false;
+          if (field === 'voltage' && voltageSuggestion != null) return false;
+          return true;
+        });
+        if (needsFullFrame) {
+          setProfileScanStatus({ type: 'loading', message: 'Checking the full label for missed details…' });
+          await worker.setParameters({ tessedit_pageseg_mode: Tesseract.PSM.SPARSE_TEXT });
+          const fullFrame = await prepareProfileOcrImage(file, profileType, true, 0, false, manualCrop);
+          const fullFrameResult = await worker.recognize(fullFrame);
+          const fullFrameText = fullFrameResult?.data?.text || '';
+          if (fullFrameText) {
+            rawText = `${rawText}\n${fullFrameText}`;
+            batteryPatch = { ...batteryPatch, ...parseBatteryOcr(fullFrameText) };
+          }
         }
-        if (/18650/i.test(rawText)) detectedTypes.push('18650');
-        if (/\btype\s*[- ]?C\b|\bC\s*size\b/i.test(rawText)) detectedTypes.push('C');
-        if (/\btype\s*[- ]?D\b|\bD\s*size\b/i.test(rawText)) detectedTypes.push('D');
-        if (slotMatch) patch.slotCount = Math.min(16, Math.max(1, Number(slotMatch[1])));
-        else if (visualBayCount) patch.slotCount = visualBayCount;
-        if (aaCurrent) patch.aaCurrentMa = Number(aaCurrent[1]);
-        if (aaaCurrent) patch.aaaCurrentMa = Number(aaaCurrent[1]);
-        if (detectedTypes.length) patch.supported_slot_types = [...new Set(detectedTypes)];
-        const modelLine = rawText.split(/[.!?]/).map(x => x.trim()).find(x => x.length >= 3);
-        if (!editingCharger.name && modelLine) patch.name = modelLine.slice(0, 70);
+      }
+
+      if (profileType === 'battery') {
+        if (!rawText) throw new Error('No readable text was found. Try a clearer, closer photo.');
+        const patch = batteryPatch || parseBatteryOcr(rawText);
+        const batteryContext = { ...editingBatteryProfile, ...patch };
+        const capacitySuggestion = patch.capacity == null && !editingBatteryProfile.capacity
+          ? getKnownBatteryCapacitySuggestion(batteryContext)
+          : null;
+        const voltageSuggestion = patch.voltage == null && !editingBatteryProfile.voltage
+          ? getKnownBatteryVoltageSuggestion(batteryContext)
+          : null;
+        if (capacitySuggestion != null) patch.capacity = capacitySuggestion;
+        if (voltageSuggestion != null) patch.voltage = voltageSuggestion;
+        if (editingBatteryProfile.name) delete patch.name;
+        setEditingBatteryProfile(prev => ({ ...prev, ...patch }));
+        const suggestedFields = new Set([
+          ...(capacitySuggestion != null ? ['capacity'] : []),
+          ...(voltageSuggestion != null ? ['voltage'] : [])
+        ]);
+        const found = Object.keys(patch).filter(field => !suggestedFields.has(field));
+        const required = ['name', 'size', 'type', 'capacity', 'voltage'];
+        const missing = required.filter(field => patch[field] == null && !editingBatteryProfile[field]);
+        const details = [
+          found.length ? `Detected: ${found.join(', ')}.` : 'No battery details were confidently identified.',
+          ...(capacitySuggestion != null
+            ? [`Suggested capacity: ${capacitySuggestion} mAh for Amazon Basics AAA NiMH; verify this against the label.`]
+            : []),
+          ...(voltageSuggestion != null
+            ? ['Suggested voltage: 1.2 V for NiMH AA/AAA; verify this against the label.']
+            : []),
+          missing.length ? `Please check or enter: ${missing.join(', ')}.` : 'Please verify all detected and suggested values before saving.'
+        ].join(' ');
+        setProfileScanStatus({ type: 'success', message: details });
+      } else {
+        const chargerPatches = rawText ? [parseChargerOcr(rawText)] : [];
+        const scorePatch = patch => [
+          'name',
+          'slotCount',
+          'aaCurrentMa',
+          'aaaCurrentMa',
+          'supported_slot_types',
+          'supported_battery_types'
+        ].filter(field => patch[field] != null).length;
+        const hasCoreChargerDetails = patch =>
+          Boolean(patch.name && patch.aaCurrentMa != null && patch.aaaCurrentMa != null);
+
+        if (!chargerPatches.some(hasCoreChargerDetails)) {
+          for (const rotation of [270, 90]) {
+            setProfileScanStatus({ type: 'loading', message: 'Checking rotated label text for missed details…' });
+            await worker.setParameters({ tessedit_pageseg_mode: Tesseract.PSM.AUTO });
+            const rotatedImage = await prepareProfileOcrImage(file, 'charger', false, rotation, !manualCrop, manualCrop);
+            const rotatedResult = await worker.recognize(rotatedImage);
+            const rotatedText = rotatedResult?.data?.text || '';
+            if (rotatedText) chargerPatches.push(parseChargerOcr(rotatedText));
+            if (chargerPatches.some(hasCoreChargerDetails) || (rotatedResult?.data?.confidence ?? 0) >= 50) break;
+          }
+        }
+        if (!chargerPatches.length) throw new Error('No readable text was found. Try a clearer, closer photo.');
+
+        const patch = chargerPatches
+          .sort((left, right) => scorePatch(left) - scorePatch(right))
+          .reduce((combined, candidate) => ({ ...combined, ...candidate }), {});
+        if (editingCharger.name) delete patch.name;
         setEditingCharger(prev => ({ ...prev, ...patch }));
         const found = Object.keys(patch);
-        setProfileScanStatus({ type: 'success', message: found.length ? `Detected: ${found.join(', ')}${!slotMatch && visualBayCount ? `; estimated ${visualBayCount} physical bay(s) from the image` : ''}. Slot type classification is based on visible label text; verify the bay layout and all suggestions before saving.` : 'Text was read, but charger details were not confidently identified. Please configure the fields manually.' });
+        const missing = ['name', 'slotCount', 'aaCurrentMa', 'aaaCurrentMa']
+          .filter(field => patch[field] == null && !editingCharger[field]);
+        const fieldLabels = {
+          name: 'charger model/name',
+          slotCount: 'slot count',
+          aaCurrentMa: 'AA output current (mA)',
+          aaaCurrentMa: 'AAA output current (mA)',
+          supported_slot_types: 'supported slot sizes',
+          supported_battery_types: 'supported chemistry'
+        };
+        const displayFields = fields => fields.map(field => fieldLabels[field] || field);
+        const details = [
+          found.length ? `Detected: ${displayFields(found).join(', ')}.` : 'Text was read, but charger details were not confidently identified.',
+          missing.length
+            ? `Please check or enter: ${displayFields(missing).join(', ')}${missing.includes('slotCount') ? ' (not shown on label)' : ''}.`
+            : 'Please verify all detected values before saving.'
+        ].join(' ');
+        setProfileScanStatus({ type: 'success', message: details });
       }
     } catch (error) {
       setProfileScanStatus({ type: 'error', message: error.message || 'Image scanning failed. Please try again.' });
@@ -1762,8 +1932,6 @@ export default function App() {
           }
           if (Array.isArray(snapshot.history)) setHistory(snapshot.history);
           if (snapshot.settings && typeof snapshot.settings === 'object') setSettings(prev => ({ ...prev, ...snapshot.settings }));
-          if (snapshot.subscription && typeof snapshot.subscription === 'object') setSubscription(prev => ({ ...prev, ...snapshot.subscription }));
-          if (typeof snapshot.checkoutEmail === 'string') setCheckoutEmail(snapshot.checkoutEmail);
         }
       } catch (error) {
         console.info('IndexedDB unavailable; continuing with localStorage persistence.', error);
@@ -1781,7 +1949,7 @@ export default function App() {
     if (!storageReady) return;
     const snapshot = {
       chargers, batteryProfiles, activeChargerId, activeSlots, history,
-      settings, subscription, checkoutEmail
+      settings
     };
     try {
       localStorage.setItem('batt_chargers', JSON.stringify(chargers));
@@ -1790,21 +1958,16 @@ export default function App() {
       localStorage.setItem('batt_active_slots', JSON.stringify(activeSlots));
       localStorage.setItem('batt_history', JSON.stringify(history));
       localStorage.setItem('batt_settings', JSON.stringify(settings));
-      localStorage.setItem('batt_subscription', JSON.stringify(subscription));
-      if (checkoutEmail) localStorage.setItem('batt_user_email', checkoutEmail);
-      else localStorage.removeItem('batt_user_email');
+      localStorage.removeItem('batt_user_email');
+      localStorage.removeItem('batt_transaction_logs');
+      localStorage.removeItem('batt_subscription');
     } catch (error) {
       console.warn('localStorage persistence failed:', error);
     }
     writeVoltGuardSnapshot(snapshot).catch(error => {
       console.warn('IndexedDB persistence failed; localStorage remains available:', error);
     });
-  }, [storageReady, chargers, batteryProfiles, activeChargerId, activeSlots, history, settings, subscription, checkoutEmail]);
-
-  const isSupporterValid = useMemo(() => {
-    if (!subscription.isSupporter || !subscription.expiresAt) return false;
-    return new Date().getTime() < subscription.expiresAt;
-  }, [subscription]);
+  }, [storageReady, chargers, batteryProfiles, activeChargerId, activeSlots, history, settings]);
 
   // --- Backup & Restore Implementation Handlers ---
   const handleExportLocalBackup = (cloudProviderName = null) => {
@@ -1818,8 +1981,6 @@ export default function App() {
           chargers,
           activeChargerId,
           settings,
-          subscription,
-          checkoutEmail,
           activeSlots,
           history: includeStatsInBackup ? history : []
         }
@@ -1887,9 +2048,6 @@ export default function App() {
     }
     if (typeof payload.activeChargerId === 'string') setActiveChargerId(payload.activeChargerId);
     if (Array.isArray(payload.activeSlots)) setActiveSlots(payload.activeSlots);
-    if (payload.subscription && typeof payload.subscription === 'object') setSubscription(prev => ({ ...prev, ...payload.subscription }));
-    if (typeof payload.checkoutEmail === 'string') setCheckoutEmail(payload.checkoutEmail);
-
     setBackupFeedbackMsg({ type: 'success', text: t('restoreSuccess') });
     setTimeout(() => setBackupFeedbackMsg({ type: '', text: '' }), 4000);
   };
@@ -1972,55 +2130,20 @@ export default function App() {
   };
 
   // --- Payment / Donation Gateway Redirection ---
-  const handlePaymentRedirect = (provider) => {
-    if (!checkoutEmail || !checkoutEmail.includes('@')) {
-      alert(settings.language === 'fa' ? 'لطفاً یک آدرس ایمیل معتبر وارد کنید.' : 'Please enter a valid email address before proceeding.');
-      return;
-    }
-
-    const transactionLog = {
-      email: checkoutEmail,
-      provider,
-      amount: 'Custom Voluntary Donation',
-      timestamp: new Date().toISOString()
-    };
-    const existingLogs = JSON.parse(localStorage.getItem('batt_transaction_logs') || '[]');
-    localStorage.setItem('batt_transaction_logs', JSON.stringify([transactionLog, ...existingLogs]));
-
-    let paymentLink;
+  const handleDonationRedirect = (provider) => {
+    let donationLink;
     try {
-      paymentLink = getPaymentUrl(provider, checkoutEmail);
+      donationLink = getPaymentUrl(provider);
     } catch (error) {
-      console.error('Invalid payment URL configuration:', error);
-      return;
-    }
-    if (!paymentLink) return;
-
-    window.open(paymentLink, '_blank', 'noopener,noreferrer');
-
-    setTimeout(() => {
-      const expiresAt = new Date().getTime() + (365 * 24 * 60 * 60 * 1000);
-      setSubscription({ isSupporter: true, expiresAt });
-      setPaymentSuccessMsg(true);
-
-      setTimeout(() => {
-        setIsPaymentModalOpen(false);
-        setPaymentSuccessMsg(false);
-      }, 3000);
-    }, 1500);
-  };
-
-  const handleDirectPaypalDonation = () => {
-    let paymentLink;
-    try {
-      paymentLink = getPaymentUrl('paypal');
-    } catch (error) {
-      console.error('Invalid PayPal donation URL configuration:', error);
+      console.error(`Invalid ${provider} donation URL configuration:`, error);
       showGlobalError(error.message);
       return;
     }
-    if (!paymentLink) return;
-    window.open(paymentLink, '_blank', 'noopener,noreferrer');
+    if (!donationLink) {
+      showGlobalError('This donation option is currently unavailable.');
+      return;
+    }
+    window.open(donationLink, '_blank', 'noopener,noreferrer');
   };
 
   const handleCopyCrypto = (address, key) => {
@@ -2302,7 +2425,10 @@ export default function App() {
   useEffect(() => {
     if (!termsAccepted) return undefined;
     let active = true;
+    let checking = false;
     const checkForHigherVersion = async () => {
+      if (!active || checking) return;
+      checking = true;
       try {
         const manifestUrl = isNativeApp
           ? APP_UPDATE_MANIFEST_URL
@@ -2333,10 +2459,20 @@ export default function App() {
         });
       } catch (error) {
         console.error('Could not check the published app version:', error);
+      } finally {
+        checking = false;
       }
     };
+    const checkWhenVisible = () => {
+      if (document.visibilityState === 'visible') checkForHigherVersion();
+    };
+
     checkForHigherVersion();
-    return () => { active = false; };
+    document.addEventListener('visibilitychange', checkWhenVisible);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', checkWhenVisible);
+    };
   }, [isNativeApp, termsAccepted]);
 
   useEffect(() => {
@@ -2726,7 +2862,7 @@ export default function App() {
       aaCurrentMa: '',
       aaaCurrentMa: '',
       slotCurrentsMa: {},
-      slotCount: 4,
+      slotCount: '',
       isPaired: false,
       supported_slot_types: ['AA/AAA Combined'],
       supported_battery_types: ['NiMH'],
@@ -3613,7 +3749,7 @@ export default function App() {
         {/* TAB 6: CONTACT US */}
         {activeTab === 'contact' && (
           <div className="max-w-2xl mx-auto space-y-6 animate-fade-in">
-            <div className="bg-slate-900/70 backdrop-blur-2xl border border-slate-800/80 rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xl">
+            <div className="bg-slate-900/70 backdrop-blur-2xl border border-slate-800/80 rounded-3xl p-4 sm:p-8 space-y-6 shadow-2xl">
               <div className="flex items-center space-x-3.5 rtl:space-x-reverse">
                 <div className="p-3.5 bg-blue-600/20 text-blue-400 rounded-2xl border border-blue-500/30 backdrop-blur-xl shadow-inner">
                   <MessageSquare className="w-6 h-6 animate-pulse" />
@@ -3631,18 +3767,16 @@ export default function App() {
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => triggerJiggle('telegram')}
-                  className="p-5 bg-slate-950/80 backdrop-blur-xl rounded-2xl border border-slate-800/90 flex items-center justify-between shadow-lg hover:border-blue-500/50 transition cursor-pointer group"
+                  className="contact-row p-4 bg-slate-950/80 backdrop-blur-xl rounded-2xl border border-slate-800/90 shadow-lg hover:border-blue-500/50 transition cursor-pointer group"
                 >
-                  <div className="flex items-center space-x-3.5 rtl:space-x-reverse">
-                    <div className={`w-10 h-10 rounded-2xl bg-sky-500/20 border border-sky-500/40 flex items-center justify-center text-sky-400 transition-transform ${selectedJiggleLogo === 'telegram' ? 'animate-jiggle' : 'group-hover:scale-110'}`}>
+                  <div className={`w-12 h-12 shrink-0 rounded-2xl bg-sky-500/20 border border-sky-500/40 flex items-center justify-center text-sky-400 transition-transform ${selectedJiggleLogo === 'telegram' ? 'animate-jiggle' : 'group-hover:scale-110'}`}>
                       <Send className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <span className="font-bold text-slate-200 text-sm block">Telegram ID</span>
-                      <span className="text-slate-400 font-mono">@{APP_LINKS.contact.telegramHandle}</span>
-                    </div>
                   </div>
-                  <span className="text-xs bg-sky-500/20 text-sky-300 px-3 py-1.5 rounded-full border border-sky-500/30 font-semibold">Connect</span>
+                  <div className="min-w-0">
+                    <span className="font-bold text-slate-200 text-sm block">Telegram ID</span>
+                    <span className="contact-value text-slate-400 font-mono">@{APP_LINKS.contact.telegramHandle}</span>
+                  </div>
+                  <span className="contact-action text-xs bg-sky-500/20 text-sky-300 px-3 py-1.5 rounded-full border border-sky-500/30 font-semibold">Connect</span>
                 </a>
 
                 <a
@@ -3650,35 +3784,31 @@ export default function App() {
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => triggerJiggle('whatsapp')}
-                  className="p-5 bg-slate-950/80 backdrop-blur-xl rounded-2xl border border-slate-800/90 flex items-center justify-between shadow-lg hover:border-emerald-500/50 transition cursor-pointer group"
+                  className="contact-row p-4 bg-slate-950/80 backdrop-blur-xl rounded-2xl border border-slate-800/90 shadow-lg hover:border-emerald-500/50 transition cursor-pointer group"
                 >
-                  <div className="flex items-center space-x-3.5 rtl:space-x-reverse">
-                    <div className={`w-10 h-10 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 transition-transform ${selectedJiggleLogo === 'whatsapp' ? 'animate-jiggle' : 'group-hover:scale-110'}`}>
+                  <div className={`w-12 h-12 shrink-0 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 transition-transform ${selectedJiggleLogo === 'whatsapp' ? 'animate-jiggle' : 'group-hover:scale-110'}`}>
                       <MessageSquare className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <span className="font-bold text-slate-200 text-sm block">WhatsApp ID</span>
-                      <span className="text-slate-400 font-mono">@{APP_LINKS.contact.whatsappUsername}</span>
-                    </div>
                   </div>
-                  <span className="text-xs bg-emerald-500/20 text-emerald-300 px-3 py-1.5 rounded-full border border-emerald-500/30 font-semibold">Chat Now</span>
+                  <div className="min-w-0">
+                    <span className="font-bold text-slate-200 text-sm block">WhatsApp ID</span>
+                    <span className="contact-value text-slate-400 font-mono">@{APP_LINKS.contact.whatsappUsername}</span>
+                  </div>
+                  <span className="contact-action text-xs bg-emerald-500/20 text-emerald-300 px-3 py-1.5 rounded-full border border-emerald-500/30 font-semibold">Chat Now</span>
                 </a>
 
                 <a
                   href={getContactUrl('email')}
                   onClick={() => triggerJiggle('email')}
-                  className="p-5 bg-slate-950/80 backdrop-blur-xl rounded-2xl border border-slate-800/90 flex items-center justify-between shadow-lg hover:border-purple-500/50 transition cursor-pointer group"
+                  className="contact-row p-4 bg-slate-950/80 backdrop-blur-xl rounded-2xl border border-slate-800/90 shadow-lg hover:border-purple-500/50 transition cursor-pointer group"
                 >
-                  <div className="flex items-center space-x-3.5 rtl:space-x-reverse">
-                    <div className={`w-10 h-10 rounded-2xl bg-purple-500/20 border border-purple-500/40 flex items-center justify-center text-purple-400 transition-transform ${selectedJiggleLogo === 'email' ? 'animate-jiggle' : 'group-hover:scale-110'}`}>
+                  <div className={`w-12 h-12 shrink-0 rounded-2xl bg-purple-500/20 border border-purple-500/40 flex items-center justify-center text-purple-400 transition-transform ${selectedJiggleLogo === 'email' ? 'animate-jiggle' : 'group-hover:scale-110'}`}>
                       <Mail className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <span className="font-bold text-slate-200 text-sm block">Email Address</span>
-                      <span className="text-slate-400 font-mono">{APP_LINKS.contact.email}</span>
-                    </div>
                   </div>
-                  <span className="text-xs bg-purple-500/20 text-purple-300 px-3 py-1.5 rounded-full border border-purple-500/30 font-semibold">Send Mail</span>
+                  <div className="min-w-0">
+                    <span className="font-bold text-slate-200 text-sm block">Email Address</span>
+                    <span className="contact-value text-slate-400 font-mono">{APP_LINKS.contact.email}</span>
+                  </div>
+                  <span className="contact-action text-xs bg-purple-500/20 text-purple-300 px-3 py-1.5 rounded-full border border-purple-500/30 font-semibold">Send Mail</span>
                 </a>
 
               </div>
@@ -3700,35 +3830,24 @@ export default function App() {
               <div className="bg-slate-950/80 backdrop-blur-xl p-5 sm:p-6 rounded-3xl border border-slate-800/80 space-y-4 shadow-inner">
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">{t('donateDesc')}</p>
                 
-                {isSupporterValid ? (
-                  <div className="p-4 bg-emerald-950/90 backdrop-blur-xl border border-emerald-500/70 text-emerald-300 text-xs rounded-2xl flex items-center justify-between shadow-lg">
-                    <span className="flex items-center space-x-2 rtl:space-x-reverse font-semibold">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                      <span>{t('supportActiveUntil')} {new Date(subscription.expiresAt).toLocaleDateString()}</span>
-                    </span>
-                    <span className="font-black bg-emerald-500 text-slate-950 px-3 py-1 rounded-full text-[10px]">SUPPORTER</span>
-                  </div>
-                ) : (
-                  <div className={`grid gap-3 ${APP_LINKS.payments.paypal ? 'sm:grid-cols-2' : ''}`}>
-                    {APP_LINKS.payments.paypal && (
-                      <button
-                        type="button"
-                        onClick={handleDirectPaypalDonation}
-                        className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-extrabold text-xs sm:text-sm py-4 rounded-2xl shadow-xl shadow-blue-500/30 transition-all duration-200 flex items-center justify-center space-x-2 rtl:space-x-reverse cursor-pointer border border-blue-400/30"
-                      >
-                        <DollarSign className="w-4 h-4" />
-                        <span>{t('payWithPaypal')}</span>
-                      </button>
-                    )}
-                    <button
-                      onClick={() => setIsPaymentModalOpen(true)}
-                      className="w-full bg-gradient-to-r from-rose-600 via-pink-600 to-amber-500 hover:from-rose-500 hover:to-amber-400 text-white font-extrabold text-xs sm:text-sm py-4 rounded-2xl shadow-xl shadow-rose-500/30 transform hover:scale-[1.02] active:scale-98 transition-all duration-200 flex items-center justify-center space-x-2 rtl:space-x-reverse cursor-pointer backdrop-blur-xl border border-rose-400/30"
-                    >
-                      <Heart className="w-4 h-4 fill-current" />
-                      <span>{t('donateOptionsButton')}</span>
-                    </button>
-                  </div>
-                )}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => handleDonationRedirect('shareTheMeal')}
+                    className="w-full min-h-12 bg-gradient-to-r from-emerald-600 to-green-600 hover:from-emerald-500 hover:to-green-500 text-white font-extrabold text-xs sm:text-sm px-4 py-3 rounded-2xl shadow-xl shadow-emerald-500/20 transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer border border-emerald-400/30"
+                  >
+                    <Globe className="w-4 h-4 shrink-0" />
+                    <span>{t('shareTheMeal')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsPaymentModalOpen(true)}
+                    className="w-full min-h-12 bg-gradient-to-r from-rose-600 via-pink-600 to-amber-500 hover:from-rose-500 hover:to-amber-400 text-white font-extrabold text-xs sm:text-sm px-4 py-3 rounded-2xl shadow-xl shadow-rose-500/30 transform hover:scale-[1.02] active:scale-98 transition-all duration-200 flex items-center justify-center gap-2 cursor-pointer backdrop-blur-xl border border-rose-400/30"
+                  >
+                    <Heart className="w-4 h-4 fill-current" />
+                    <span>{t('donateOptionsButton')}</span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -3936,6 +4055,26 @@ export default function App() {
               </div>
             </section>
 
+            {/* TUTORIAL REPLAY */}
+            <section className="bg-slate-900/70 backdrop-blur-2xl border border-slate-800/80 rounded-3xl p-5 sm:p-6 shadow-2xl" aria-labelledby="settings-tutorial-title">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <h2 id="settings-tutorial-title" className="flex items-center gap-3 text-base font-bold text-slate-100">
+                    <Sparkles className="h-5 w-5 shrink-0 text-cyan-400" />
+                    <span>{getTutorialCopy(settings.language).title}</span>
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent('voltguard:replay-tutorial', { detail: { locale: settings.language } }))}
+                  className="flex items-center gap-2 rounded-xl bg-cyan-600 px-4 py-2.5 text-xs font-extrabold text-white transition-colors hover:bg-cyan-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  <span>{getTutorialCopy(settings.language).open}</span>
+                </button>
+              </div>
+            </section>
+
             {/* BACKUP & RESTORE SECTION */}
             <div className="bg-slate-900/70 backdrop-blur-2xl border border-slate-800/80 rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl">
               <h2 className="text-base font-bold text-slate-100 flex items-center space-x-3 rtl:space-x-reverse">
@@ -4082,60 +4221,59 @@ export default function App() {
       )}
 
       {appUpdateNotice && !notificationOnboardingVisible && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-xl">
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="app-update-dialog-title"
-            aria-describedby="app-update-dialog-description"
-            className="w-full max-w-lg space-y-5 rounded-3xl border border-cyan-500/30 bg-slate-900 p-6 shadow-2xl sm:p-8"
-          >
-            <div className="flex items-start gap-3">
-              <div className="rounded-2xl border border-cyan-500/30 bg-cyan-500/10 p-3 text-cyan-300">
-                <Sparkles className="h-6 w-6" />
+        <aside
+          role="status"
+          aria-live="polite"
+          aria-labelledby="app-update-banner-title"
+          className="fixed inset-x-0 top-3 z-[70] mx-auto w-[calc(100%-1.5rem)] max-w-3xl rounded-2xl border border-cyan-500/30 bg-slate-900/95 p-4 shadow-2xl backdrop-blur-xl sm:p-5"
+        >
+          <div className="flex items-start gap-3">
+            <div className="shrink-0 rounded-xl border border-cyan-500/30 bg-cyan-500/10 p-2 text-cyan-300">
+              <Sparkles className="h-5 w-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 id="app-update-banner-title" className="text-sm font-extrabold text-slate-100">{t('appUpdateTitle')}</h2>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-300">
+                    {t('appUpdateAvailable')} {t('appUpdateCurrentVersion')}: {APP_VERSION}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label={t('appUpdateLater')}
+                  onClick={() => setAppUpdateNotice(null)}
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-800 hover:text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <div>
-                <h2 id="app-update-dialog-title" className="text-lg font-extrabold text-slate-100">{t('appUpdateTitle')}</h2>
-                <p id="app-update-dialog-description" className="mt-1 text-sm leading-relaxed text-slate-300">
-                  {t('appUpdateAvailable')} {t('appUpdateCurrentVersion')}: {APP_VERSION}
-                </p>
+              <p className="mt-2 text-xs leading-relaxed text-slate-300">
+                <span className="font-bold text-cyan-300">{appUpdateNotice.version}</span>
+                {' — '}
+                {appUpdateNotice.summary}
+              </p>
+              {appUpdateFeedback && <p role="alert" className="mt-2 text-xs text-red-300">{appUpdateFeedback}</p>}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleAppUpdate}
+                  disabled={appUpdateChecking}
+                  className="min-h-12 rounded-xl bg-cyan-600 px-4 py-3 text-sm font-bold text-white hover:bg-cyan-500 disabled:cursor-wait disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300"
+                >
+                  {appUpdateChecking ? t('appUpdateChecking') : t('appUpdateNow')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAppUpdateNotice(null)}
+                  className="min-h-12 rounded-xl px-4 py-3 text-sm font-semibold text-slate-300 hover:bg-slate-800 hover:text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300"
+                >
+                  {t('appUpdateLater')}
+                </button>
               </div>
             </div>
-            <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-4">
-              <p className="text-xs font-bold text-cyan-300">{appUpdateNotice.version}</p>
-              <p className="mt-1 text-sm leading-relaxed text-slate-300">{appUpdateNotice.summary}</p>
-            </div>
-            {appUpdateFeedback && <p role="alert" className="text-xs text-red-300">{appUpdateFeedback}</p>}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <button
-                type="button"
-                autoFocus
-                onClick={handleAppUpdate}
-                disabled={appUpdateChecking}
-                className="rounded-xl bg-cyan-600 px-4 py-3 text-sm font-bold text-white hover:bg-cyan-500 disabled:cursor-wait disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300"
-              >
-                {appUpdateChecking ? t('appUpdateChecking') : t('appUpdateNow')}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAppUpdateNotice(null);
-                  setActiveTab('settings');
-                }}
-                className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm font-bold text-slate-200 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300"
-              >
-                {t('appUpdateSettings')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setAppUpdateNotice(null)}
-                className="rounded-xl px-4 py-2 text-sm font-semibold text-slate-400 hover:text-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300 sm:col-span-2"
-              >
-                {t('appUpdateLater')}
-              </button>
-            </div>
-          </section>
-        </div>
+          </div>
+        </aside>
       )}
 
       {/* --- MODAL: ADD BATTERY SLOT --- */}
@@ -4151,7 +4289,7 @@ export default function App() {
           >
             <div className="flex items-start justify-between gap-3">
               <h2 id="add-battery-dialog-title" className="text-base font-bold text-slate-100 mb-1">{t('addSlot')}</h2>
-              <button type="button" onClick={handleCloseAddSlotModal} aria-label={copy.cancel} className="rounded-xl p-2 text-slate-300 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">
+              <button type="button" onClick={handleCloseAddSlotModal} aria-label={copy.cancel} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-slate-300 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -4197,12 +4335,12 @@ export default function App() {
 
               <div className="p-4 bg-slate-950/80 border border-slate-800/90 rounded-2xl space-y-2">
                 <label className="block text-xs font-bold text-cyan-400">{t('targetChargeMode')}</label>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
                   <button
                     type="button"
                     aria-pressed={newSlotForm.targetMode === 'full'}
                     onClick={() => handleSlotFormChange('targetMode', 'full')}
-                    className={`p-3 rounded-xl border text-xs font-bold transition flex items-center justify-center space-x-2 ${newSlotForm.targetMode === 'full' ? 'bg-blue-600/35 border-blue-500 text-blue-200 shadow-lg' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'}`}
+                    className={`flex min-h-12 items-center justify-center space-x-2 rounded-xl border p-3 text-xs font-bold transition ${newSlotForm.targetMode === 'full' ? 'bg-blue-600/35 border-blue-500 text-blue-200 shadow-lg' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'}`}
                   >
                     <span>{t('fullCharge100')}</span>
                   </button>
@@ -4210,7 +4348,7 @@ export default function App() {
                     type="button"
                     aria-pressed={newSlotForm.targetMode === 'half'}
                     onClick={() => handleSlotFormChange('targetMode', 'half')}
-                    className={`p-3 rounded-xl border text-xs font-bold transition flex items-center justify-center space-x-2 ${newSlotForm.targetMode === 'half' ? 'bg-amber-600/35 border-amber-500 text-amber-200 shadow-lg' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'}`}
+                    className={`flex min-h-12 items-center justify-center space-x-2 rounded-xl border p-3 text-xs font-bold transition ${newSlotForm.targetMode === 'half' ? 'bg-amber-600/35 border-amber-500 text-amber-200 shadow-lg' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'}`}
                   >
                     <span>{t('halfCharge50')}</span>
                   </button>
@@ -4230,7 +4368,7 @@ export default function App() {
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
                 <div>
                   <label htmlFor="battery-capacity" className="block text-xs font-semibold text-slate-300 mb-1.5">{copy.capacity} *</label>
                   <input 
@@ -4292,8 +4430,8 @@ export default function App() {
               </div>
 
               <div className="flex justify-end space-x-3 rtl:space-x-reverse pt-4 border-t border-slate-800/90">
-                <button type="button" onClick={handleCloseAddSlotModal} className="px-5 py-2.5 bg-slate-800/80 backdrop-blur-xl text-xs text-slate-300 font-semibold rounded-2xl hover:bg-slate-700 transition cursor-pointer border border-slate-700/50">{copy.cancel}</button>
-                <button type="submit" className="px-6 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-500 text-xs text-white font-bold rounded-2xl shadow-lg shadow-blue-500/30 hover:from-blue-500 hover:to-cyan-400 transition cursor-pointer backdrop-blur-xl">{copy.startTimer}</button>
+                <button type="button" onClick={handleCloseAddSlotModal} className="min-h-12 px-5 py-2.5 bg-slate-800/80 backdrop-blur-xl text-xs text-slate-300 font-semibold rounded-2xl hover:bg-slate-700 transition cursor-pointer border border-slate-700/50">{copy.cancel}</button>
+                <button type="submit" className="min-h-12 px-6 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-500 text-xs text-white font-bold rounded-2xl shadow-lg shadow-blue-500/30 hover:from-blue-500 hover:to-cyan-400 transition cursor-pointer backdrop-blur-xl">{copy.startTimer}</button>
               </div>
             </form>
           </div>
@@ -4302,15 +4440,15 @@ export default function App() {
 
       {/* --- MODAL: BATTERY PROFILE EDITOR --- */}
       {isBatteryProfileModalOpen && editingBatteryProfile && (
-        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-2xl flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-slate-900/90 backdrop-blur-3xl border border-slate-800/90 rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl relative max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-2xl flex items-start sm:items-center justify-center overflow-y-auto p-3 sm:p-4 animate-fade-in">
+          <div className="bg-slate-900/90 backdrop-blur-3xl border border-slate-800/90 rounded-3xl max-w-lg w-full p-4 sm:p-8 shadow-2xl relative max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain">
             <h2 className="text-base font-bold text-slate-100 mb-5">
               {editingBatteryProfile.id ? 'Edit Battery Profile' : 'New Battery Profile'}
             </h2>
             
             <form onSubmit={handleSaveBatteryProfile} className="space-y-4">
-              <input ref={batteryScanInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { handleProfileCameraScan(e.target.files?.[0], 'battery'); e.target.value = ''; }} />
-              <button type="button" onClick={() => { setProfileScanStatus({ type: '', message: '' }); batteryScanInputRef.current?.click(); }} className="w-full flex items-center justify-center gap-2 rounded-2xl border border-cyan-500/40 bg-cyan-500/10 px-4 py-3 text-xs font-bold text-cyan-300 hover:bg-cyan-500/20 transition">
+              <input ref={batteryScanInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { handleProfilePhotoSelected(e.target.files?.[0], 'battery'); e.target.value = ''; }} />
+              <button type="button" onClick={() => { setProfileScanStatus({ type: '', message: '' }); openProfileScanPicker(batteryScanInputRef); }} className="w-full flex items-center justify-center gap-2 rounded-2xl border border-cyan-500/40 bg-cyan-500/10 px-4 py-3 text-xs font-bold text-cyan-300 hover:bg-cyan-500/20 transition">
                 <ImageIcon className="w-4 h-4" /> Scan Battery Label with Camera
               </button>
               {profileScanStatus.message && <p role="status" className={`text-[11px] rounded-xl p-3 ${profileScanStatus.type === 'error' ? 'bg-red-950/50 text-red-300' : profileScanStatus.type === 'success' ? 'bg-emerald-950/50 text-emerald-300' : 'bg-slate-800 text-slate-300'}`}>{profileScanStatus.message}</p>}
@@ -4355,8 +4493,8 @@ export default function App() {
                 {batteryProfileErrors.name && <span className="text-[10px] text-red-400 mt-1 block">{batteryProfileErrors.name}</span>}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 min-[520px]:grid-cols-2 gap-3">
+                <div className={editingBatteryProfile.condition === 'Used' ? '' : 'min-[520px]:col-span-2'}>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">{t('condition')} *</label>
                   <select 
                     value={editingBatteryProfile.condition || 'New'} 
@@ -4369,7 +4507,7 @@ export default function App() {
                 </div>
 
                 {editingBatteryProfile.condition === 'Used' && (
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 min-[520px]:grid-cols-2 gap-2">
                     <div>
                       <label className="block text-xs font-semibold text-amber-400 mb-1.5">Prior Duration *</label>
                       <input 
@@ -4397,7 +4535,7 @@ export default function App() {
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">Size *</label>
                   <select 
@@ -4430,7 +4568,7 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 min-[600px]:grid-cols-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">Capacity (mAh) *</label>
                   <input 
@@ -4458,7 +4596,7 @@ export default function App() {
                   />
                   {batteryProfileErrors.voltage && <span className="text-[10px] text-red-400 mt-1 block">{batteryProfileErrors.voltage}</span>}
                 </div>
-                <div>
+                <div className="min-[360px]:col-span-2 min-[600px]:col-span-1">
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">Thermal Limit (°C)</label>
                   <input 
                     type="number" 
@@ -4473,8 +4611,8 @@ export default function App() {
               </div>
 
               <div className="flex justify-end space-x-3 rtl:space-x-reverse pt-4 border-t border-slate-800/90">
-                <button type="button" onClick={() => setIsBatteryProfileModalOpen(false)} className="px-5 py-2.5 bg-slate-800/80 backdrop-blur-xl text-xs text-slate-300 font-semibold rounded-2xl hover:bg-slate-700 transition cursor-pointer border border-slate-700/50">Cancel</button>
-                <button type="submit" className="px-6 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-500 text-xs text-white font-bold rounded-2xl shadow-lg shadow-blue-500/30 hover:from-blue-500 hover:to-cyan-400 transition cursor-pointer backdrop-blur-xl">Save Profile</button>
+                <button type="button" onClick={() => setIsBatteryProfileModalOpen(false)} className="min-h-12 px-5 py-2.5 bg-slate-800/80 backdrop-blur-xl text-xs text-slate-300 font-semibold rounded-2xl hover:bg-slate-700 transition cursor-pointer border border-slate-700/50">Cancel</button>
+                <button type="submit" className="min-h-12 px-6 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-500 text-xs text-white font-bold rounded-2xl shadow-lg shadow-blue-500/30 hover:from-blue-500 hover:to-cyan-400 transition cursor-pointer backdrop-blur-xl">Save Profile</button>
               </div>
             </form>
           </div>
@@ -4490,8 +4628,8 @@ export default function App() {
             </h2>
             
             <form onSubmit={handleSaveCharger} className="space-y-4">
-              <input ref={chargerScanInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { handleProfileCameraScan(e.target.files?.[0], 'charger'); e.target.value = ''; }} />
-              <button type="button" onClick={() => { setProfileScanStatus({ type: '', message: '' }); chargerScanInputRef.current?.click(); }} className="w-full flex items-center justify-center gap-2 rounded-2xl border border-cyan-500/40 bg-cyan-500/10 px-4 py-3 text-xs font-bold text-cyan-300 hover:bg-cyan-500/20 transition">
+              <input ref={chargerScanInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { handleProfilePhotoSelected(e.target.files?.[0], 'charger'); e.target.value = ''; }} />
+              <button type="button" onClick={() => { setProfileScanStatus({ type: '', message: '' }); openProfileScanPicker(chargerScanInputRef); }} className="w-full flex items-center justify-center gap-2 rounded-2xl border border-cyan-500/40 bg-cyan-500/10 px-4 py-3 text-xs font-bold text-cyan-300 hover:bg-cyan-500/20 transition">
                 <ImageIcon className="w-4 h-4" /> Scan Charger Label / Bay Layout with Camera
               </button>
               {profileScanStatus.message && <p role="status" className={`text-[11px] rounded-xl p-3 ${profileScanStatus.type === 'error' ? 'bg-red-950/50 text-red-300' : profileScanStatus.type === 'success' ? 'bg-emerald-950/50 text-emerald-300' : 'bg-slate-800 text-slate-300'}`}>{profileScanStatus.message}</p>}
@@ -4549,7 +4687,7 @@ export default function App() {
                         type="button"
                         key={slotType}
                         onClick={() => handleToggleChargerSlotType(slotType)}
-                        className={`p-2.5 rounded-xl border text-xs font-bold transition flex items-center justify-between cursor-pointer ${
+                        className={`flex min-h-11 items-center justify-between rounded-xl border p-2.5 text-xs font-bold transition cursor-pointer ${
                           isSelected 
                             ? 'bg-blue-600/35 border-blue-500 text-cyan-200 shadow-md' 
                             : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
@@ -4576,7 +4714,7 @@ export default function App() {
                         key={chemistry}
                         onClick={() => handleToggleChargerChemistry(chemistry)}
                         aria-pressed={isSelected}
-                        className={`p-2.5 rounded-xl border text-xs font-bold transition flex items-center justify-between cursor-pointer ${
+                        className={`flex min-h-11 items-center justify-between rounded-xl border p-2.5 text-xs font-bold transition cursor-pointer ${
                           isSelected
                             ? 'bg-blue-600/35 border-blue-500 text-cyan-200 shadow-md'
                             : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
@@ -4591,15 +4729,15 @@ export default function App() {
                 {chargerErrors.supported_battery_types && <span className="text-[10px] text-red-400 mt-1 block">{chargerErrors.supported_battery_types}</span>}
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-3">
                 <div>
                   <label className="block text-xs font-semibold text-cyan-400 mb-1.5">Slot Number / Capacity *</label>
                   <input 
                     type="number" 
                     min="1"
                     max="16"
-                    value={editingCharger.slotCount || 4} 
-                    onChange={(e) => setEditingCharger({ ...editingCharger, slotCount: Number(e.target.value) })} 
+                    value={editingCharger.slotCount ?? ''}
+                    onChange={(e) => setEditingCharger({ ...editingCharger, slotCount: e.target.value === '' ? '' : Number(e.target.value) })}
                     className="w-full bg-slate-950/90 backdrop-blur-xl border border-slate-800 rounded-2xl p-3 text-xs text-slate-200 outline-none" 
                     required 
                   />
@@ -4666,7 +4804,7 @@ export default function App() {
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">Channel Architecture</label>
                   <select 
@@ -4691,21 +4829,32 @@ export default function App() {
               </div>
 
               <div className="flex justify-end space-x-3 rtl:space-x-reverse pt-4 border-t border-slate-800/90">
-                <button type="button" onClick={() => setIsChargerModalOpen(false)} className="px-5 py-2.5 bg-slate-800/80 backdrop-blur-xl text-xs text-slate-300 font-semibold rounded-2xl hover:bg-slate-700 transition cursor-pointer border border-slate-700/50">Cancel</button>
-                <button type="submit" className="px-6 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-500 text-xs text-white font-bold rounded-2xl shadow-lg shadow-blue-500/30 hover:from-blue-500 hover:to-cyan-400 transition cursor-pointer backdrop-blur-xl">Save Charger</button>
+                <button type="button" onClick={() => setIsChargerModalOpen(false)} className="min-h-12 px-5 py-2.5 bg-slate-800/80 backdrop-blur-xl text-xs text-slate-300 font-semibold rounded-2xl hover:bg-slate-700 transition cursor-pointer border border-slate-700/50">Cancel</button>
+                <button type="submit" className="min-h-12 px-6 py-2.5 bg-gradient-to-r from-blue-600 to-cyan-500 text-xs text-white font-bold rounded-2xl shadow-lg shadow-blue-500/30 hover:from-blue-500 hover:to-cyan-400 transition cursor-pointer backdrop-blur-xl">Save Charger</button>
               </div>
             </form>
           </div>
         </div>
       )}
 
-      {/* --- SECURE DONATION PAYMENT MODAL --- */}
+      {pendingProfilePhoto && (
+        <ProfilePhotoCropModal
+          file={pendingProfilePhoto.file}
+          profileType={pendingProfilePhoto.profileType}
+          onCancel={handleProfilePhotoCropCancel}
+          onScan={handleProfilePhotoCropScan}
+        />
+      )}
+
+      {/* --- DONATION OPTIONS MODAL --- */}
       {isPaymentModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-2xl flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-slate-900/95 backdrop-blur-3xl border border-slate-800/90 rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl relative space-y-5 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-2xl flex items-start sm:items-center justify-center overflow-y-auto p-3 sm:p-4 animate-fade-in">
+          <div className="bg-slate-900/95 backdrop-blur-3xl border border-slate-800/90 rounded-3xl max-w-lg w-full p-4 sm:p-8 shadow-2xl relative space-y-5 max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain">
             <button 
+              type="button"
               onClick={() => setIsPaymentModalOpen(false)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-white p-1.5 rounded-full bg-slate-800/80 backdrop-blur-xl cursor-pointer transition border border-slate-700/50"
+              aria-label="Close donation options"
+              className="absolute top-4 right-4 flex h-12 w-12 items-center justify-center rounded-full border border-slate-700/50 bg-slate-800/80 text-slate-400 backdrop-blur-xl transition hover:text-white cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -4715,55 +4864,35 @@ export default function App() {
                 <Heart className="w-6 h-6 fill-current animate-pulse" />
               </div>
               <div>
-                <h2 className="text-base font-bold text-slate-100">{t('secureCheckout')}</h2>
-                <p className="text-xs text-slate-400">{t('donateTitle')}</p>
+                <h2 className="pr-12 text-base font-bold text-slate-100">{t('donateTitle')}</h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-400">{t('donationOptionsHelp')}</p>
               </div>
             </div>
 
-            {paymentSuccessMsg ? (
-              <div className="p-5 bg-emerald-950/90 backdrop-blur-xl border border-emerald-500 text-emerald-300 rounded-2xl text-center text-xs space-y-2 shadow-lg">
-                <CheckCircle2 className="w-9 h-9 text-emerald-400 mx-auto animate-bounce" />
-                <p className="font-bold text-sm">{t('paymentSuccess')}</p>
-                <p className="text-[10px] text-emerald-400">Receipt sent to {checkoutEmail}</p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-300 flex items-center space-x-1.5 rtl:space-x-reverse">
-                    <Mail className="w-3.5 h-3.5 text-blue-400" />
-                    <span>{t('emailLabel')}</span>
-                  </label>
-                  <input 
-                    type="email" 
-                    value={checkoutEmail} 
-                    onChange={(e) => setCheckoutEmail(e.target.value)} 
-                    placeholder="user@example.com"
-                    className="w-full bg-slate-950/90 backdrop-blur-xl border border-slate-700/80 rounded-2xl p-3 text-xs text-slate-200 focus:outline-none focus:border-blue-500 shadow-inner"
-                    required 
-                  />
-                </div>
-
-                <div className="space-y-2.5 pt-2">
-                  {APP_LINKS.payments.paypal && <button
-                    onClick={() => handlePaymentRedirect('paypal')}
-                    className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs py-3.5 rounded-2xl shadow-lg shadow-blue-500/30 flex items-center justify-center space-x-2 rtl:space-x-reverse transition cursor-pointer transform hover:scale-[1.02] backdrop-blur-xl border border-blue-400/30"
+            <div className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => handleDonationRedirect('shareTheMeal')}
+                  className="w-full min-h-12 rounded-2xl border border-emerald-400/30 bg-gradient-to-r from-emerald-600 to-green-600 px-4 py-3 text-xs font-bold text-white shadow-lg shadow-emerald-500/20 transition hover:from-emerald-500 hover:to-green-500 flex items-center justify-center gap-2"
+                >
+                  <Globe className="w-4 h-4 shrink-0" />
+                  <span>{t('shareTheMeal')}</span>
+                </button>
+                {APP_LINKS.payments.revolut && (
+                  <button
+                    type="button"
+                    onClick={() => handleDonationRedirect('revolut')}
+                    className="w-full min-h-12 rounded-2xl border border-cyan-400/30 bg-gradient-to-r from-cyan-600 to-teal-600 px-4 py-3 text-xs font-bold text-white shadow-lg shadow-cyan-500/20 transition hover:from-cyan-500 hover:to-teal-500 flex items-center justify-center gap-2"
                   >
-                    <DollarSign className="w-4 h-4" />
-                    <span>{t('payWithPaypal')}</span>
-                  </button>}
-
-                  {APP_LINKS.payments.revolut && <button
-                    onClick={() => handlePaymentRedirect('revolut')}
-                    className="w-full bg-gradient-to-r from-cyan-600 to-teal-600 hover:from-cyan-500 hover:to-teal-500 text-white font-bold text-xs py-3.5 rounded-2xl shadow-lg shadow-cyan-500/30 flex items-center justify-center space-x-2 rtl:space-x-reverse transition cursor-pointer transform hover:scale-[1.02] backdrop-blur-xl border border-cyan-400/30"
-                  >
-                    <CreditCard className="w-4 h-4" />
+                    <CreditCard className="w-4 h-4 shrink-0" />
                     <span>{t('payWithRevolut')}</span>
-                  </button>}
-                </div>
+                  </button>
+                )}
+              </div>
 
-                <div className="pt-2 space-y-3 border-t border-slate-800/90">
-                  <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Cryptocurrency Donation</div>
+              <div className="space-y-3 border-t border-slate-800/90 pt-3">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">{t('cryptoDonationLabel')}</h3>
                   
                   <div 
                     onClick={() => triggerJiggle('btc')}
@@ -4779,8 +4908,10 @@ export default function App() {
                       </div>
                     </div>
                     <button 
+                      type="button"
                       onClick={(e) => { e.stopPropagation(); handleCopyCrypto(APP_LINKS.wallets.bitcoin, 'btc'); }}
-                      className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl transition cursor-pointer shrink-0 ml-2 flex items-center space-x-1"
+                      aria-label="Copy Bitcoin wallet address"
+                      className="flex min-h-12 min-w-12 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-slate-300 transition hover:bg-slate-700 cursor-pointer"
                     >
                       {copiedCrypto === 'btc' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                     </button>
@@ -4800,20 +4931,17 @@ export default function App() {
                       </div>
                     </div>
                     <button 
+                      type="button"
                       onClick={(e) => { e.stopPropagation(); handleCopyCrypto(APP_LINKS.wallets.usdtTrc20, 'usdt'); }}
-                      className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl transition cursor-pointer shrink-0 ml-2 flex items-center space-x-1"
+                      aria-label="Copy USDT wallet address"
+                      className="flex min-h-12 min-w-12 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-slate-300 transition hover:bg-slate-700 cursor-pointer"
                     >
                       {copiedCrypto === 'usdt' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                     </button>
                   </div>
 
-                </div>
-
-                <p className="text-[10px] text-slate-500 text-center leading-relaxed">
-                  Secure SSL encrypted contribution gateway. Thank you for supporting open developer tools!
-                </p>
               </div>
-            )}
+            </div>
 
           </div>
         </div>

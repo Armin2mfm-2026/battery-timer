@@ -1,0 +1,51 @@
+name: Build unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-unsigned-ipa:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies and sync native project
+        run: |
+          npm ci
+          npm run build:native
+
+      - name: Build unsigned iOS app and package IPA
+        run: |
+          set -euo pipefail
+          DERIVED="$RUNNER_TEMP/ios-derived"
+          STAGE="$RUNNER_TEMP/ipa-stage"
+          rm -rf "$DERIVED" "$STAGE"
+          mkdir -p "$STAGE/Payload"
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$DERIVED" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            build
+          cp -R "$DERIVED/Build/Products/Release-iphoneos/App.app" "$STAGE/Payload/App.app"
+          (cd "$STAGE" && zip -qry "$RUNNER_TEMP/VoltGuardPro-unsigned.ipa" Payload)
+          ls -lh "$RUNNER_TEMP/VoltGuardPro-unsigned.ipa"
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoltGuardPro-unsigned-ipa
+          path: ${{ runner.temp }}/VoltGuardPro-unsigned.ipa
+          if-no-files-found: error

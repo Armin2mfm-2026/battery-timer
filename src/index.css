@@ -17,6 +17,51 @@ html {
   overflow-x: clip;
 }
 
+.contact-row {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.contact-value {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.contact-action {
+  min-height: 48px;
+  min-width: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+@media (max-width: 359px) {
+  .contact-row {
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+
+  .contact-action {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -26,4 +71,107 @@ html {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* —————— Tutorial walkthrough fallback motion (safe, CSS-only) —————— */
+@keyframes tutorial-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes tutorial-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes tutorial-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes tutorial-progress {
+  0% {
+    width: 28%;
+  }
+  55% {
+    width: 78%;
+  }
+  100% {
+    width: 58%;
+  }
+}
+
+@keyframes tutorial-drop {
+  0%,
+  100% {
+    transform: translate(-50%, 0);
+  }
+  50% {
+    transform: translate(-50%, 10px);
+  }
+}
+
+@keyframes tutorial-glow {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.tutorial-grid {
+  background-image: linear-gradient(rgba(30, 41, 59, 0.55) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(30, 41, 59, 0.55) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.tutorial-float {
+  animation: tutorial-float 4.5s ease-in-out infinite;
+}
+
+.tutorial-ring-spin {
+  animation: tutorial-spin 5s linear infinite;
+}
+
+.tutorial-battery-pulse {
+  animation: tutorial-pulse 2.2s ease-in-out infinite;
+}
+
+.tutorial-spark {
+  animation: tutorial-pulse 2.8s ease-in-out infinite;
+}
+
+.tutorial-progress {
+  animation: tutorial-progress 4s ease-in-out infinite alternate;
+}
+
+.tutorial-drop {
+  animation: tutorial-drop 2.4s ease-in-out infinite;
+}
+
+.tutorial-glow {
+  animation: tutorial-glow 5s ease-in-out infinite;
+}
+
+.tutorial-motion-paused *,
+.tutorial-motion-paused {
+  animation-play-state: paused !important;
 }

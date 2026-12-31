@@ -1,13 +1,7 @@
 import React from 'react';
-import ReactDOM from 'react-dom/client';
-import App from './App.jsx';
+import { createRoot } from 'react-dom/client';
 import './index.css';
-
-ReactDOM.createRoot(document.getElementById('root')).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
-);
+import OnboardingGate from './OnboardingGate.jsx';
 
 // Register Service Worker for PWA
 const isNativeShell = window.Capacitor?.isNativePlatform?.() === true;
@@ -20,17 +14,28 @@ if ('serviceWorker' in navigator && import.meta.env.PROD && !isNativeShell) {
       ? Promise.resolve()
       : navigator.serviceWorker.getRegistrations().then((registrations) => {
         const rootWorkerUrl = new URL('/sw.js', window.location.origin).href;
-        const legacyRootRegistration = registrations.find((registration) =>
-          registration.scope === new URL('/', window.location.origin).href &&
-          [registration.active, registration.waiting, registration.installing]
-            .some(worker => worker?.scriptURL === rootWorkerUrl)
-        );
+        const legacyRootRegistration = registrations.find((registration) => {
+          const workerCheck = [registration.active, registration.waiting, registration.installing].some(
+            (worker) => worker?.scriptURL === rootWorkerUrl
+          );
+          return workerCheck;
+        });
         return legacyRootRegistration?.unregister();
       });
 
     unregisterLegacyRootWorker
-      .then(() => navigator.serviceWorker.register(appWorkerUrl, { scope: appBaseUrl.pathname }))
+      .then(() =>
+        navigator.serviceWorker.register(appWorkerUrl, { scope: appBaseUrl.pathname })
+      )
       .then((reg) => console.log('Service Worker registered with scope:', reg.scope))
       .catch((err) => console.error('Service Worker registration failed:', err));
   });
 }
+
+// Main application root render
+// OnboardingGate handles first-launch language/T&C gating, then renders App.
+createRoot(document.getElementById('root')).render(
+  <React.StrictMode>
+    <OnboardingGate />
+  </React.StrictMode>
+);
